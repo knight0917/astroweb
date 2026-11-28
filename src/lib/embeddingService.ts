@@ -85,7 +85,7 @@ export async function generateEmbedding(text: string, customApiKey?: string): Pr
           content: { parts: [{ text }] },
           outputDimensionality: 768,
         }),
-        signal: AbortSignal.timeout(8_000),
+        signal: AbortSignal.timeout(2_500),
       });
 
       if (res.ok) {

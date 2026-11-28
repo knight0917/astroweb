@@ -8,7 +8,7 @@ import { GeoLocation } from "@/engine/types";
 
 function ReportContent() {
   const searchParams = useSearchParams();
-  const { setLocation, setDate, setGender, saveProfile, savedProfiles } = useAstroStore();
+  const { setLocation, setDate, setGender, saveProfile, savedProfiles, initFromStorage } = useAstroStore();
 
   useEffect(() => {
     const name = searchParams.get("name");
@@ -19,6 +19,11 @@ function ReportContent() {
     const lon = searchParams.get("lon");
     const tz = searchParams.get("tz");
     const gender = searchParams.get("gender") as "male" | "female" | null;
+
+    if (!dob || !time || !city || !lat || !lon) {
+      initFromStorage();
+      return;
+    }
 
     if (dob && time && city && lat && lon) {
       try {

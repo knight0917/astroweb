@@ -5,6 +5,7 @@ import { useAstroStore } from "../store/useAstroStore";
 import { POPULAR_CITIES } from "../engine/constants";
 import { GeoLocation } from "../engine/types";
 import { PlaceAutocompleteInput } from "./PlaceAutocompleteInput";
+import { CachedDobChips } from "./CachedDobChips";
 
 export default function VerticalTimeTravel() {
   const {
@@ -13,7 +14,9 @@ export default function VerticalTimeTravel() {
     isLive,
     playSpeed,
     location,
+    cachedDobs,
     setDate,
+    applyDobDateTime,
     setIsLive,
     setLocation,
     stepTime,
@@ -84,7 +87,7 @@ export default function VerticalTimeTravel() {
           : new Date(parsedUtcMs);
 
       setIsLive(false);
-      setDate(finalDate);
+      applyDobDateTime(finalDate);
       setIsEditingTime(false);
     }
   };
@@ -346,12 +349,14 @@ export default function VerticalTimeTravel() {
               <div className="grid grid-cols-3 gap-1.5">
                 <div>
                   <span className="text-[8px] text-slate-500 font-bold block mb-0.5">DAY</span>
+                  {/* Day */}
                   <input
                     type="number"
                     min="1"
                     max="31"
                     value={day}
                     onFocus={() => setIsEditingTime(true)}
+                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => {
                       setIsEditingTime(true);
                       setDay(e.target.value);
@@ -386,6 +391,7 @@ export default function VerticalTimeTravel() {
                     type="number"
                     value={year}
                     onFocus={() => setIsEditingTime(true)}
+                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => {
                       setIsEditingTime(true);
                       setYear(e.target.value);
@@ -406,6 +412,7 @@ export default function VerticalTimeTravel() {
                     max="23"
                     value={hour}
                     onFocus={() => setIsEditingTime(true)}
+                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => {
                       setIsEditingTime(true);
                       setHour(e.target.value);
@@ -423,6 +430,7 @@ export default function VerticalTimeTravel() {
                     max="59"
                     value={minute}
                     onFocus={() => setIsEditingTime(true)}
+                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => {
                       setIsEditingTime(true);
                       setMinute(e.target.value);
@@ -440,6 +448,7 @@ export default function VerticalTimeTravel() {
                     max="59"
                     value={second}
                     onFocus={() => setIsEditingTime(true)}
+                    onWheel={(e) => e.currentTarget.blur()}
                     onChange={(e) => {
                       setIsEditingTime(true);
                       setSecond(e.target.value);
@@ -474,6 +483,18 @@ export default function VerticalTimeTravel() {
                   <span>{isLive ? "● LIVE" : "Live"}</span>
                 </button>
               </div>
+
+              {cachedDobs.length > 0 && (
+                <div className="pt-2 mt-1 border-t border-slate-800/80 space-y-1.5">
+                  <span className="text-[8.5px] font-extrabold text-amber-400 uppercase tracking-wider block">
+                    Cached DOBs ({cachedDobs.length}) • Tap to Switch
+                  </span>
+                  <CachedDobChips
+                    compact
+                    onSelectEntry={() => setIsEditingTime(false)}
+                  />
+                </div>
+              )}
             </div>
 
             {/* Playback Controls */}

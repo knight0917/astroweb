@@ -364,14 +364,18 @@ export async function POST(req: NextRequest) {
     const candidateModels = [
       "gemini-2.5-flash",
       "gemini-2.0-flash",
+      "gemini-2.0-flash-lite",
       "gemini-flash-latest",
     ];
 
     let lastError = "";
+    let upstreamStatusCode = 0;
 
     // 3A. STREAMING SERVER-SENT EVENTS (SSE) ROUTE (WITH FULL RAG + 6-GATE ARBITRATION METADATA)
     if (stream && geminiApiKey) {
       for (const modelName of candidateModels) {
+        const connectController = new AbortController();
+        const connectTimer = setTimeout(() => connectController.abort("upstream_connect_timeout"), 14_000);
         try {
           const streamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent?alt=sse`;
           const streamRes = await fetch(streamUrl, {
@@ -391,8 +395,9 @@ export async function POST(req: NextRequest) {
                 maxOutputTokens: 4096,
               },
             }),
-            signal: AbortSignal.timeout(45_000),
+            signal: connectController.signal,
           });
+          clearTimeout(connectTimer);
 
           if (streamRes.ok && streamRes.body) {
             const encoder = new TextEncoder();
@@ -482,72 +487,44 @@ export async function POST(req: NextRequest) {
               },
             });
           } else {
+            upstreamStatusCode = streamRes.status;
             lastError = await streamRes.text();
           }
         } catch (err: any) {
-          lastError = err?.message || "Stream fetch failed";
+          clearTimeout(connectTimer);
+          lastError = err?.message || String(err) || "Stream fetch failed";
         }
       }
     }
 
-    // 3B. NON-STREAMING JSON ROUTE (FALLBACK / DIRECT JSON CALLERS)
-    for (const modelName of candidateModels) {
-      try {
-        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
-        const geminiHeaders = {
-          "Content-Type": "application/json",
-          "x-goog-api-key": geminiApiKey,
-        };
-        const res = await fetch(geminiUrl, {
-          method: "POST",
-          headers: geminiHeaders,
-          body: JSON.stringify({
-            system_instruction: {
-              parts: [{ text: systemInstruction }],
-            },
-            contents,
-            generationConfig: {
-              temperature: 0.25,
-              topP: 0.95,
-              maxOutputTokens: 4096,
-            },
-          }),
-          signal: AbortSignal.timeout(35_000),
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          const replyText =
-            data.candidates?.[0]?.content?.parts?.[0]?.text ||
-            "I could not synthesize an astrological reading at this moment.";
-          return NextResponse.json({
-            reply: replyText,
-            model: modelName,
-            provider: "gemini",
-            arbitration: arbitrationResult,
-            ragSources,
-          });
-        } else {
-          // Fallback if system_instruction is not supported on this specific model
-          const fallbackRes = await fetch(geminiUrl, {
+    // 3B. NON-STREAMING JSON ROUTE (ONLY FOR NON-STREAMING CALLERS)
+    if (!stream) {
+      for (const modelName of candidateModels) {
+        try {
+          const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
+          const geminiHeaders = {
+            "Content-Type": "application/json",
+            "x-goog-api-key": geminiApiKey,
+          };
+          const res = await fetch(geminiUrl, {
             method: "POST",
             headers: geminiHeaders,
             body: JSON.stringify({
-              contents: [
-                { role: "user", parts: [{ text: systemInstruction }] },
-                { role: "model", parts: [{ text: "Understood. Grounding freshly in the astrological dossier without past conversational bias." }] },
-                ...contents,
-              ],
+              system_instruction: {
+                parts: [{ text: systemInstruction }],
+              },
+              contents,
               generationConfig: {
                 temperature: 0.25,
                 topP: 0.95,
                 maxOutputTokens: 4096,
               },
             }),
-            signal: AbortSignal.timeout(35_000),
+            signal: AbortSignal.timeout(18_000),
           });
-          if (fallbackRes.ok) {
-            const data = await fallbackRes.json();
+
+          if (res.ok) {
+            const data = await res.json();
             const replyText =
               data.candidates?.[0]?.content?.parts?.[0]?.text ||
               "I could not synthesize an astrological reading at this moment.";
@@ -558,15 +535,68 @@ export async function POST(req: NextRequest) {
               arbitration: arbitrationResult,
               ragSources,
             });
+          } else {
+            upstreamStatusCode = res.status;
+            // Fallback if system_instruction is not supported on this specific model (e.g. 400)
+            if (res.status === 400) {
+              const fallbackRes = await fetch(geminiUrl, {
+                method: "POST",
+                headers: geminiHeaders,
+                body: JSON.stringify({
+                  contents: [
+                    { role: "user", parts: [{ text: systemInstruction }] },
+                    { role: "model", parts: [{ text: "Understood. Grounding freshly in the astrological dossier without past conversational bias." }] },
+                    ...contents,
+                  ],
+                  generationConfig: {
+                    temperature: 0.25,
+                    topP: 0.95,
+                    maxOutputTokens: 4096,
+                  },
+                }),
+                signal: AbortSignal.timeout(18_000),
+              });
+              if (fallbackRes.ok) {
+                const data = await fallbackRes.json();
+                const replyText =
+                  data.candidates?.[0]?.content?.parts?.[0]?.text ||
+                  "I could not synthesize an astrological reading at this moment.";
+                return NextResponse.json({
+                  reply: replyText,
+                  model: modelName,
+                  provider: "gemini",
+                  arbitration: arbitrationResult,
+                  ragSources,
+                });
+              }
+            }
+            lastError = await res.text();
           }
-          lastError = await res.text();
+        } catch (err: any) {
+          lastError = err?.message || "Fetch failed";
         }
-      } catch (err: any) {
-        lastError = err?.message || "Fetch failed";
       }
     }
 
-    console.error("[AstroChat] Upstream provider failure:", lastError);
+    console.error("[AstroChat] Upstream provider failure:", upstreamStatusCode, lastError);
+    if (upstreamStatusCode === 429) {
+      return NextResponse.json(
+        {
+          error: "RATE_LIMITED",
+          message: "Gemini API rate limit reached right now. Please wait a moment and tap Retry, or add a personal API key in ⚙️ Settings.",
+        },
+        { status: 429 }
+      );
+    }
+    if (upstreamStatusCode === 503 || /UNAVAILABLE|high demand|overloaded/i.test(lastError)) {
+      return NextResponse.json(
+        {
+          error: "UPSTREAM_BUSY",
+          message: "Gemini AI servers are experiencing a brief traffic spike (503). Your local 6-Gate verdict and Dasha windows above are ready — please tap Retry in a few seconds.",
+        },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       { error: "AI API Error", message: "Unable to generate astrological reading right now. Please try again shortly." },
       { status: 502 }

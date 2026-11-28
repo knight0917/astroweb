@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useAstroStore } from "../store/useAstroStore";
 import { buildAstroDossier, detectConsultationIntent } from "../engine/chatContext";
 import { buildChatSystemInstruction, extractUserConfirmedFacts } from "../engine/chatPrompt";
@@ -4733,21 +4733,31 @@ export function LagnaPlotDirectionCard({ natalEphemeris }: { natalEphemeris?: Ep
   );
 }
 
-function formatInlineMarkdown(line: string): React.ReactNode {
-  const parts = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+function formatInlineMarkdown(line: string, allowNested: boolean = true): React.ReactNode {
+  const pattern = allowNested
+    ? /(\*\*(?:(?!\*\*).)+\*\*|`[^`]+`|\*[^*\n]+\*)/g
+    : /(`[^`]+`|\*[^*\n]+\*)/g;
+  const parts = line.split(pattern);
   return parts.map((part, idx) => {
-    if (part.startsWith("**") && part.endsWith("**")) {
+    if (allowNested && part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
         <strong key={idx} className="font-extrabold text-amber-200/95">
-          {part.slice(2, -2)}
+          {formatInlineMarkdown(part.slice(2, -2), false)}
         </strong>
       );
     }
-    if (part.startsWith("`") && part.endsWith("`")) {
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
       return (
         <code key={idx} className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-cyan-300 font-mono text-[10.5px]">
           {part.slice(1, -1)}
         </code>
+      );
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      return (
+        <em key={idx} className="italic text-slate-300/95">
+          {part.slice(1, -1)}
+        </em>
       );
     }
     return part;
@@ -4871,15 +4881,19 @@ export default function AstroChatbot({
 
   const [isOpen, setIsOpen] = useState(initialOpen);
   const [activeCategory, setActiveCategory] = useState<ConsultationCategory>("all");
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "welcome",
-      role: "assistant",
-      content:
-        "**Pranam!** 🙏 I am **Acharya Jyotish AI Pro**.\n\nBefore we begin your consultation, **are you here for the first time with this birth chart?**\n\n* ✨ **Option 1 (Recommended):** *If yes, we will first perform a quick Birth Time Verification (BTR) by examining key past life turning points to ensure your chart clock is 100% accurate down to the minute!*\n* 🔮 **Option 2:** *If no (or already verified), we will proceed directly with your questions regarding Career, Marriage, Wealth, Dasha timing, or Remedies.*",
-      timestamp: new Date(),
-    },
-  ]);
+  const [threadState, setThreadState] = useState<{ ownerKey: string; list: Message[] }>({
+    ownerKey: "",
+    list: [
+      {
+        id: "welcome",
+        role: "assistant",
+        content:
+          "**Pranam!** 🙏 I am **Acharya Jyotish AI Pro**.\n\nBefore we begin your consultation, **are you here for the first time with this birth chart?**\n\n* ✨ **Option 1 (Recommended):** *If yes, we will first perform a quick Birth Time Verification (BTR) by examining key past life turning points to ensure your chart clock is 100% accurate down to the minute!*\n* 🔮 **Option 2:** *If no (or already verified), we will proceed directly with your questions regarding Career, Marriage, Wealth, Dasha timing, or Remedies.*",
+        timestamp: new Date("2026-01-01T06:30:00.000Z"),
+      },
+    ],
+  });
+  const messages = threadState.list;
   const [inputPrompt, setInputPrompt] = useState(initialPrompt);
   const [isLoading, setIsLoading] = useState(false);
   const [userApiKey, setUserApiKey] = useState("");
@@ -4893,6 +4907,25 @@ export default function AstroChatbot({
     const cityKey = (location?.cityName || "city").replace(/\s+/g, "_").toLowerCase();
     return `vedic_chat_thread_${utcKey}_${cityKey}`;
   }, [natalEphemeris?.utcDate, location?.cityName]);
+
+  const activeThreadKeyRef = useRef<string>(profileThreadKey);
+  activeThreadKeyRef.current = profileThreadKey;
+
+  const setMessages = useCallback(
+    (updater: Message[] | ((prev: Message[]) => Message[]), expectedOwnerKey?: string) => {
+      setThreadState((prev) => {
+        const currentKey = activeThreadKeyRef.current;
+        if (expectedOwnerKey && expectedOwnerKey !== currentKey) {
+          return prev;
+        }
+        return {
+          ownerKey: currentKey,
+          list: typeof updater === "function" ? updater(prev.list) : updater,
+        };
+      });
+    },
+    []
+  );
 
   // Active human feedback and correction loop state (RLHF / HITL)
   const [sessionCorrections, setSessionCorrections] = useState<
@@ -5032,57 +5065,53 @@ export default function AstroChatbot({
     }
   }, []);
 
-  // Load saved chat thread for the active chart profile from localStorage
+  // Load saved chat thread for the active chart profile from localStorage & abort stale in-flight streams
   useEffect(() => {
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
+    setIsLoading(false);
+
     try {
       const savedRaw = localStorage.getItem(profileThreadKey);
       if (savedRaw) {
         const parsed = JSON.parse(savedRaw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setMessages(
-            parsed.map((m: any) => ({
+          setThreadState({
+            ownerKey: profileThreadKey,
+            list: parsed.map((m: any) => ({
               ...m,
               timestamp: m.timestamp ? new Date(m.timestamp) : new Date(),
-            }))
-          );
+            })),
+          });
           return;
         }
       }
     } catch (_) {}
+
     if (natalEphemeris) {
-      setMessages([
-        {
-          id: "welcome",
-          role: "assistant",
-          content: buildPersonalizedWelcomeMessage(natalEphemeris, profileThreadKey),
-          timestamp: new Date(),
-        },
-      ]);
+      setThreadState({
+        ownerKey: profileThreadKey,
+        list: [
+          {
+            id: "welcome",
+            role: "assistant",
+            content: buildPersonalizedWelcomeMessage(natalEphemeris, profileThreadKey),
+            timestamp: new Date(),
+          },
+        ],
+      });
     }
   }, [profileThreadKey]);
 
-  // Persist chat thread per profile when messages update
+  // Persist chat thread ONLY when messages belong to the active profileThreadKey (prevents cross-DOB overwrite)
   useEffect(() => {
-    if (messages.length > 1) {
+    if (threadState.ownerKey !== profileThreadKey) return;
+    if (threadState.list.length > 1) {
       try {
-        localStorage.setItem(profileThreadKey, JSON.stringify(messages.slice(-40)));
+        localStorage.setItem(profileThreadKey, JSON.stringify(threadState.list.slice(-40)));
       } catch (_) {}
     }
-  }, [messages, profileThreadKey]);
-
-  // Dynamically personalize initial welcome message when active chart profile changes (bucketed to minute)
-  useEffect(() => {
-    if (natalEphemeris && messages.length === 1 && messages[0].id === "welcome") {
-      setMessages([
-        {
-          id: "welcome",
-          role: "assistant",
-          content: buildPersonalizedWelcomeMessage(natalEphemeris, profileThreadKey),
-          timestamp: new Date(),
-        },
-      ]);
-    }
-  }, [profileThreadKey]);
+  }, [threadState, profileThreadKey]);
 
   // Listen for global open-astro-chat event from 3D Sky Dome HUD or Voice Wake
   useEffect(() => {
@@ -5536,9 +5565,10 @@ export default function AstroChatbot({
       category: activeCategory,
     };
 
+    const requestThreadKey = profileThreadKey;
     const updatedMessages = [...messages, userMsg];
-    setMessages(updatedMessages);
-    syncMessagesToMemoryVault(updatedMessages, profileThreadKey);
+    setMessages(updatedMessages, requestThreadKey);
+    syncMessagesToMemoryVault(updatedMessages, requestThreadKey);
     setInputPrompt("");
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
@@ -5546,16 +5576,19 @@ export default function AstroChatbot({
 
     const assistantMsgId = (Date.now() + 1).toString();
     // Add placeholder assistant message for real-time streaming
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: assistantMsgId,
-        role: "assistant",
-        content: "",
-        timestamp: new Date(),
-        category: activeCategory,
-      },
-    ]);
+    setMessages(
+      (prev) => [
+        ...prev,
+        {
+          id: assistantMsgId,
+          role: "assistant",
+          content: "",
+          timestamp: new Date(),
+          category: activeCategory,
+        },
+      ],
+      requestThreadKey
+    );
     setIsLoading(true);
 
     streamAbortRef.current?.abort();
@@ -5587,8 +5620,9 @@ export default function AstroChatbot({
       transitEphemeris,
       runningDashaPayload
     );
-    setMessages((prev) =>
-      prev.map((m) => (m.id === assistantMsgId ? { ...m, arbitration: localArbitration } : m))
+    setMessages(
+      (prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, arbitration: localArbitration } : m)),
+      requestThreadKey
     );
 
     const queryIntent = detectConsultationIntent(query, activeCategory);
@@ -5602,6 +5636,9 @@ export default function AstroChatbot({
     );
 
     try {
+      let serverStatusError: string | null = null;
+      let serverStatusCode = 0;
+
       if (!activeKey.startsWith("sk-")) {
         try {
           const sseRes = await fetch("/api/astro-chat", {
@@ -5618,46 +5655,67 @@ export default function AstroChatbot({
               transitEphemeris,
               runningDasha: runningDashaPayload,
               activeCorrections: sessionCorrections,
-              clientMemory: loadClientMemoryVault(profileThreadKey),
+              clientMemory: loadClientMemoryVault(requestThreadKey),
               stream: true,
               consultationDepth,
             }),
             signal: requestAbortController.signal,
           });
 
-          const resContentType = sseRes.headers.get("content-type") || "";
-
-          // Respect server-enforced rate limits, missing-key notices, and prompt-injection guard JSON replies
-          if (sseRes.status === 429 || sseRes.status === 401) {
-            const errJson = await sseRes.json().catch(() => ({}));
-            const noticeMsg =
-              errJson?.message ||
-              (sseRes.status === 429
-                ? "You are sending messages too quickly. Please wait a moment before continuing."
-                : "No Google Gemini API key detected. Please click **⚙️ Settings** to add a Gemini API key.");
-            setMessages((prev) =>
-              prev.map((m) => (m.id === assistantMsgId ? { ...m, content: `⚠️ ${noticeMsg}` } : m))
-            );
+          if (requestAbortController.signal.aborted || activeThreadKeyRef.current !== requestThreadKey) {
             return;
           }
 
-          if (sseRes.ok && resContentType.includes("application/json")) {
-            const jsonData = await sseRes.json();
-            if (typeof jsonData?.reply === "string" && jsonData.reply.trim()) {
-              setMessages((prev) => {
-                const next = prev.map((m) =>
-                  m.id === assistantMsgId ? { ...m, content: jsonData.reply } : m
-                );
-                if (jsonData.model !== "guard") {
-                  syncMessagesToMemoryVault(next, profileThreadKey);
-                }
-                return next;
-              });
+          const resContentType = sseRes.headers.get("content-type") || "";
+
+          // Handle explicit server errors directly without firing a duplicate /api/astro-chat request
+          if (!sseRes.ok) {
+            serverStatusCode = sseRes.status;
+            const errJson = await sseRes.json().catch(() => ({}));
+            const defaultMsg =
+              sseRes.status === 429
+                ? "You are sending messages too quickly or API rate limit was reached. Please wait a moment."
+                : sseRes.status === 401
+                ? "No Google Gemini API key detected. Please click ⚙️ Settings to add a Gemini API key."
+                : sseRes.status === 503
+                ? "Gemini AI servers are experiencing brief high demand (503). Your 0ms Shastric verdict & Dasha windows above are ready — please try again in a few seconds."
+                : "Unable to generate AI commentary right now. Your 0ms Shastric verdict & Dasha windows above remain accurate.";
+            serverStatusError = errJson?.message || defaultMsg;
+
+            // If user didn't supply a client BYOK key or hit 401/429, display notice cleanly and stop
+            if (!activeKey || sseRes.status === 429 || sseRes.status === 401) {
+              setMessages(
+                (prev) =>
+                  prev.map((m) => (m.id === assistantMsgId ? { ...m, content: `⚠️ ${serverStatusError}` } : m)),
+                requestThreadKey
+              );
               return;
             }
-          }
-
-          if (sseRes.ok && sseRes.body && resContentType.includes("text/event-stream")) {
+          } else if (resContentType.includes("application/json")) {
+            const jsonData = await sseRes.json();
+            if (requestAbortController.signal.aborted || activeThreadKeyRef.current !== requestThreadKey) {
+              return;
+            }
+            if (typeof jsonData?.reply === "string" && jsonData.reply.trim()) {
+              const finalMsgs = [
+                ...updatedMessages,
+                {
+                  id: assistantMsgId,
+                  role: "assistant" as const,
+                  content: jsonData.reply,
+                  arbitration: jsonData.arbitration || localArbitration,
+                  ragSources: jsonData.ragSources,
+                  timestamp: new Date(),
+                  category: activeCategory,
+                },
+              ];
+              setMessages(finalMsgs, requestThreadKey);
+              if (jsonData.model !== "guard") {
+                syncMessagesToMemoryVault(finalMsgs, requestThreadKey);
+              }
+              return;
+            }
+          } else if (sseRes.body && resContentType.includes("text/event-stream")) {
             const reader = sseRes.body.getReader();
             const decoder = new TextDecoder();
             let buffer = "";
@@ -5666,6 +5724,10 @@ export default function AstroChatbot({
             while (true) {
               const { done, value } = await reader.read();
               if (done) break;
+              if (requestAbortController.signal.aborted || activeThreadKeyRef.current !== requestThreadKey) {
+                reader.cancel().catch(() => {});
+                return;
+              }
               buffer += decoder.decode(value, { stream: true });
               const lines = buffer.split("\n");
               buffer = lines.pop() || "";
@@ -5678,22 +5740,25 @@ export default function AstroChatbot({
                 try {
                   const evt = JSON.parse(payloadStr);
                   if (evt.type === "meta") {
-                    setMessages((prev) =>
-                      prev.map((m) =>
-                        m.id === assistantMsgId
-                          ? {
-                              ...m,
-                              arbitration: evt.arbitration || m.arbitration,
-                              ragSources: evt.ragSources || m.ragSources,
-                            }
-                          : m
-                      )
+                    setMessages(
+                      (prev) =>
+                        prev.map((m) =>
+                          m.id === assistantMsgId
+                            ? {
+                                ...m,
+                                arbitration: evt.arbitration || m.arbitration,
+                                ragSources: evt.ragSources || m.ragSources,
+                              }
+                            : m
+                        ),
+                      requestThreadKey
                     );
                   } else if (evt.type === "chunk" && evt.text) {
                     streamedFullText += evt.text;
                     const snapText = streamedFullText;
-                    setMessages((prev) =>
-                      prev.map((m) => (m.id === assistantMsgId ? { ...m, content: snapText } : m))
+                    setMessages(
+                      (prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, content: snapText } : m)),
+                      requestThreadKey
                     );
                   }
                 } catch (_) {}
@@ -5703,87 +5768,61 @@ export default function AstroChatbot({
             if (streamedFullText.trim()) {
               syncMessagesToMemoryVault(
                 [...updatedMessages, { role: "assistant", content: streamedFullText }],
-                profileThreadKey
+                requestThreadKey
               );
               return;
             }
           }
         } catch (sseErr: any) {
-          if (sseErr?.name === "AbortError") return;
+          if (sseErr?.name === "AbortError" || requestAbortController.signal.aborted) return;
           console.warn("[AstroChat] Server SSE stream fallback check:", sseErr);
         }
       }
 
-      if (activeKey) {
+      if (activeKey && serverStatusCode !== 429) {
         const reply = await executeStreamingGeminiCall(
           updatedMessages,
           slicedDossier,
           activeKey,
           (streamText) => {
-            setMessages((prev) =>
-              prev.map((m) => (m.id === assistantMsgId ? { ...m, content: streamText } : m))
+            if (activeThreadKeyRef.current !== requestThreadKey) return;
+            setMessages(
+              (prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, content: streamText } : m)),
+              requestThreadKey
             );
           }
         );
-        if (reply) {
+        if (reply && activeThreadKeyRef.current === requestThreadKey) {
           syncMessagesToMemoryVault(
             [...updatedMessages, { role: "assistant", content: reply }],
-            profileThreadKey
+            requestThreadKey
           );
           return;
         }
       }
 
-      throw new Error("Unable to stream response from AI consultation server.");
+      throw new Error(serverStatusError || "Unable to stream response from AI consultation server.");
     } catch (err: any) {
-      if (err?.name === "AbortError") return;
-      try {
-        const response = await fetch("/api/astro-chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            messages: updatedMessages.map((m) => ({
-              role: m.role,
-              content: m.content,
-            })),
-            astroDossier: slicedDossier,
-            userApiKey: activeKey,
-            natalEphemeris: natalEphemeris,
-            runningDasha: runningDashaPayload,
-            consultationDepth,
-            transitEphemeris: transitEphemeris,
-            activeCorrections: sessionCorrections,
-            clientMemory: loadClientMemoryVault(profileThreadKey),
-          }),
-          signal: requestAbortController.signal,
-        });
-
-        if (response.ok) {
-          const data = await response.json();
-          setMessages((prev) => {
-            const next = prev.map((m) => (m.id === assistantMsgId ? { ...m, content: data.reply } : m));
-            if (data.model !== "guard") {
-              syncMessagesToMemoryVault(next, profileThreadKey);
-            }
-            return next;
-          });
-          return;
-        }
-      } catch (_) {}
+      if (err?.name === "AbortError" || requestAbortController.signal.aborted) return;
+      if (activeThreadKeyRef.current !== requestThreadKey) return;
 
       const friendlyError = formatHumanReadableError(err);
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === assistantMsgId
-            ? {
-                ...m,
-                content: `⚠️ **Connection Error:** ${friendlyError}\n\nPlease check your internet connection or click **⚙️ Settings** to enter a valid Gemini API key.`,
-              }
-            : m
-        )
+      setMessages(
+        (prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  content: `⚠️ **Notice:** ${friendlyError}\n\nPlease try again shortly or click **⚙️ Settings** to use a personal API key.`,
+                }
+              : m
+          ),
+        requestThreadKey
       );
     } finally {
-      setIsLoading(false);
+      if (activeThreadKeyRef.current === requestThreadKey) {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -5925,23 +5964,23 @@ export default function AstroChatbot({
             layoutMode === "fullscreen"
               ? "inset-2 sm:inset-5 w-auto h-auto max-h-[95vh]"
               : layoutMode === "split"
-              ? "bottom-20 right-2 left-2 sm:left-auto sm:right-6 sm:w-[760px] h-[780px] max-h-[88vh]"
-              : "bottom-20 right-2 left-2 sm:left-auto sm:right-6 sm:w-[480px] h-[680px] max-h-[84vh]"
+              ? "bottom-20 right-2 left-2 sm:left-auto sm:right-6 sm:w-[760px] h-[740px] max-h-[calc(100vh-120px)]"
+              : "bottom-20 right-2 left-2 sm:left-auto sm:right-6 sm:w-[465px] h-[620px] max-h-[calc(100vh-125px)]"
           }`}
         >
           {/* Header */}
-          <div className="p-3.5 sm:p-4 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-xl text-amber-300 shadow-inner">
+          <div className="px-3 py-2.5 sm:px-3.5 sm:py-3 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-base sm:text-lg text-amber-300 shadow-inner flex-shrink-0">
                 🔮
               </div>
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <h3 className="font-black text-sm text-slate-100">
-                    Acharya Jyotish AI Pro
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="font-black text-xs sm:text-sm text-slate-100 truncate">
+                    Acharya Jyotish AI
                   </h3>
                   <span
-                    className={`text-[8.5px] font-extrabold px-1.5 py-0.2 rounded border uppercase ${
+                    className={`text-[8px] font-extrabold px-1.5 py-0.2 rounded border uppercase flex-shrink-0 ${
                       userApiKey.startsWith("sk-or-")
                         ? "bg-purple-500/20 text-purple-300 border-purple-500/40"
                         : userApiKey.startsWith("sk-")
@@ -5950,21 +5989,21 @@ export default function AstroChatbot({
                     }`}
                   >
                     {userApiKey.startsWith("sk-or-")
-                      ? "🪐 OpenRouter (R1 Free)"
+                      ? "🪐 OpenRouter"
                       : userApiKey.startsWith("sk-")
-                      ? "🐳 DeepSeek Pro (1M)"
-                      : "Parashari Pro"}
+                      ? "🐳 DeepSeek"
+                      : "Pro"}
                   </span>
                 </div>
-                <div className="text-[10px] text-slate-400 font-mono flex items-center gap-1">
+                <div className="text-[10px] text-slate-400 font-mono flex items-center gap-1 truncate">
                   <span>Lagna: <strong className="text-amber-300">{ascRashi}</strong></span>
                   <span>•</span>
                   <span>Moon: <strong className="text-cyan-300">{moonRashi}</strong></span>
                   {viewMode === "matchmaking" && matchmaking && (
                     <>
                       <span>•</span>
-                      <span className="text-pink-300 font-bold truncate max-w-[140px]" title={`Kundli Milan: ${matchmaking.boy.name} ✕ ${matchmaking.girl.name}`}>
-                        💍 {matchmaking.boy.name.slice(0, 8)} ✕ {matchmaking.girl.name.slice(0, 8)}
+                      <span className="text-pink-300 font-bold truncate max-w-[100px]" title={`Kundli Milan: ${matchmaking.boy.name} ✕ ${matchmaking.girl.name}`}>
+                        💍 {matchmaking.boy.name.slice(0, 6)} ✕ {matchmaking.girl.name.slice(0, 6)}
                       </span>
                     </>
                   )}
@@ -5972,7 +6011,7 @@ export default function AstroChatbot({
               </div>
             </div>
 
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 flex-shrink-0">
               {/* Seeker vs Scholar Depth Mode Toggle */}
               <button
                 onClick={() => {
@@ -6050,7 +6089,13 @@ export default function AstroChatbot({
 
               {/* Clear chat button */}
               <button
-                onClick={() =>
+                onClick={() => {
+                  streamAbortRef.current?.abort();
+                  streamAbortRef.current = null;
+                  setIsLoading(false);
+                  try {
+                    localStorage.removeItem(profileThreadKey);
+                  } catch (_) {}
                   setMessages([
                     {
                       id: "welcome",
@@ -6058,14 +6103,9 @@ export default function AstroChatbot({
                       content: buildPersonalizedWelcomeMessage(natalEphemeris, profileThreadKey),
                       timestamp: new Date(),
                     },
-                  ])
-                }
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center text-xs transition-colors cursor-pointer"
-                onMouseDown={() => {
-                  try {
-                    localStorage.removeItem(profileThreadKey);
-                  } catch (_) {}
+                  ]);
                 }}
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center text-xs transition-colors cursor-pointer"
                 title="Clear Chat History"
               >
                 <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

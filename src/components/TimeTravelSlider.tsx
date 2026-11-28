@@ -7,6 +7,9 @@ import { GeoLocation } from "../engine/types";
 import { POPULAR_CITIES } from "../engine/constants";
 import { PlaceAutocompleteInput } from "./PlaceAutocompleteInput";
 
+import { isCachedDobMatch } from "../lib/dobCache";
+import { CachedDobChips } from "./CachedDobChips";
+
 export default function TimeTravelSlider() {
   const {
     currentDate,
@@ -15,6 +18,8 @@ export default function TimeTravelSlider() {
     location,
     setLocation,
     setDate,
+    applyDobDateTime,
+    cachedDobs,
     stepTime,
     togglePlay,
     setPlaySpeed,
@@ -296,11 +301,16 @@ export default function TimeTravelSlider() {
           ? new Date(parsedUtcMs - tzOffsetMs)
           : new Date(parsedUtcMs);
 
-      setDate(finalDate);
+      applyDobDateTime(finalDate);
       setIsEditing(false);
       setShowPickerModal(false);
     }
   };
+
+  const activeCachedEntry = useMemo(
+    () => cachedDobs.find((e) => isCachedDobMatch(e, currentDate, location, gender, isLive)) || null,
+    [cachedDobs, currentDate, location, gender, isLive]
+  );
 
   // Continuous animation loop when playing
   useEffect(() => {
@@ -374,8 +384,14 @@ export default function TimeTravelSlider() {
               <circle cx="12" cy="7" r="4" />
             </svg>
             <div className="text-left hidden sm:block">
-              <span className="font-bold text-[11px] block max-w-[100px] truncate text-slate-100 group-hover:text-amber-300">
-                {activeProfileName || (savedProfiles.length > 0 ? `Saved (${savedProfiles.length})` : "Saved Charts")}
+              <span className="font-bold text-[11px] block max-w-[125px] truncate text-slate-100 group-hover:text-amber-300">
+                {activeProfileName ||
+                  activeCachedEntry?.label ||
+                  (savedProfiles.length > 0
+                    ? `Saved (${savedProfiles.length})`
+                    : cachedDobs.length > 0
+                    ? `DOBs (${cachedDobs.length})`
+                    : "Saved Charts")}
               </span>
             </div>
             <span className="text-[9px] text-slate-500 font-bold ml-0.5">▼</span>
@@ -437,6 +453,7 @@ export default function TimeTravelSlider() {
                 max="31"
                 value={day}
                 onFocus={() => setIsEditing(true)}
+                onWheel={(e) => e.currentTarget.blur()}
                 onChange={(e) => {
                   setIsEditing(true);
                   setDay(e.target.value);
@@ -473,6 +490,7 @@ export default function TimeTravelSlider() {
                 type="number"
                 value={year}
                 onFocus={() => setIsEditing(true)}
+                onWheel={(e) => e.currentTarget.blur()}
                 onChange={(e) => {
                   setIsEditing(true);
                   setYear(e.target.value);
@@ -494,6 +512,7 @@ export default function TimeTravelSlider() {
                 max="23"
                 value={hour}
                 onFocus={() => setIsEditing(true)}
+                onWheel={(e) => e.currentTarget.blur()}
                 onChange={(e) => {
                   setIsEditing(true);
                   setHour(e.target.value);
@@ -514,6 +533,7 @@ export default function TimeTravelSlider() {
                 max="59"
                 value={minute}
                 onFocus={() => setIsEditing(true)}
+                onWheel={(e) => e.currentTarget.blur()}
                 onChange={(e) => {
                   setIsEditing(true);
                   setMinute(e.target.value);
@@ -534,6 +554,7 @@ export default function TimeTravelSlider() {
                 max="59"
                 value={second}
                 onFocus={() => setIsEditing(true)}
+                onWheel={(e) => e.currentTarget.blur()}
                 onChange={(e) => {
                   setIsEditing(true);
                   setSecond(e.target.value);
@@ -604,30 +625,53 @@ export default function TimeTravelSlider() {
                 </div>
               </div>
 
-              <div className="text-[11px] sm:text-xs md:text-sm font-bold text-slate-100 font-mono flex items-center gap-1 sm:gap-1.5 mt-0.5">
-                <span>
-                  {displayDate.toLocaleDateString("en-US", {
-                    weekday: "short",
-                    year: "numeric",
-                    month: "short",
-                    day: "2-digit",
-                    timeZone: "UTC",
-                  })}
-                </span>
-                <span className="text-amber-400">
-                  {displayDate.toLocaleTimeString("en-US", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    second: "2-digit",
-                    hour12: true,
-                    timeZone: "UTC",
-                  })}
-                </span>
+              <div className="text-[11px] sm:text-xs md:text-sm font-bold text-slate-100 font-mono flex items-center gap-1 sm:gap-1.5 mt-0.5 min-w-[175px]">
+                {mounted ? (
+                  <>
+                    <span>
+                      {displayDate.toLocaleDateString("en-US", {
+                        weekday: "short",
+                        year: "numeric",
+                        month: "short",
+                        day: "2-digit",
+                        timeZone: "UTC",
+                      })}
+                    </span>
+                    <span className="text-amber-400">
+                      {displayDate.toLocaleTimeString("en-US", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        second: "2-digit",
+                        hour12: true,
+                        timeZone: "UTC",
+                      })}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-slate-400">Loading ephemeris clock...</span>
+                )}
               </div>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Auto-Cached Recent DOBs Quick-Switch Strip */}
+      {mounted && cachedDobs.length > 0 && (
+        <div className="flex items-center gap-2 pt-2 border-t border-slate-800/80 w-full max-w-full min-w-0">
+          <span
+            className="text-[10px] font-extrabold text-amber-400 uppercase tracking-wider flex items-center gap-1 flex-shrink-0"
+            title="Every DOB you apply is automatically cached locally for 1-click switching"
+          >
+            <span>🕒</span>
+            <span className="hidden sm:inline">Recent DOBs ({cachedDobs.length}):</span>
+            <span className="sm:hidden">DOBs ({cachedDobs.length}):</span>
+          </span>
+          <div className="flex-1 min-w-0">
+            <CachedDobChips showClear />
+          </div>
+        </div>
+      )}
 
       {/* Play Controls & Multi-Speed Scrubbing Deck */}
       <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80 overflow-x-auto no-scrollbar w-full max-w-full min-w-0">
@@ -874,7 +918,22 @@ export default function TimeTravelSlider() {
             </div>
 
             {/* Quick Save as Default Profile */}
-            <div className="pt-2 border-t border-slate-800 space-y-1.5">
+            <div className="pt-2 border-t border-slate-800 space-y-2">
+              {cachedDobs.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-extrabold text-amber-400 uppercase tracking-wider block">
+                    🕒 Quick Switch Cached DOBs ({cachedDobs.length}):
+                  </span>
+                  <CachedDobChips
+                    compact
+                    onSelectEntry={() => {
+                      setIsEditing(false);
+                      setShowPickerModal(false);
+                    }}
+                  />
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={async () => {
@@ -1484,6 +1543,23 @@ export default function TimeTravelSlider() {
               <span className="text-base">💾</span>
               <span>Save Current Chart as New Profile</span>
             </button>
+
+            {/* Auto-Cached Recent DOBs inside Saved Charts modal */}
+            {cachedDobs.length > 0 && (
+              <div className="p-3 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-extrabold text-amber-400 uppercase tracking-wider">
+                    🕒 Cached Recent DOBs ({cachedDobs.length}):
+                  </span>
+                  <span className="text-[10px] text-slate-400">1-Click Switch</span>
+                </div>
+                <CachedDobChips
+                  compact
+                  showClear
+                  onSelectEntry={() => setShowProfilesDropdown(false)}
+                />
+              </div>
+            )}
 
             {/* Saved Profiles List */}
             <div className="space-y-2">

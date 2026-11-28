@@ -363,12 +363,13 @@ export default function HomePage() {
         />
       ) : (
         <button
+          type="button"
           onClick={() => setChatMounted(true)}
-          className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-[9999] flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-gradient-to-r from-amber-500 via-amber-600 to-yellow-600 text-slate-950 font-bold shadow-2xl hover:scale-105 active:scale-95 transition-all border border-amber-300/40 cursor-pointer text-xs"
+          className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-[9999] flex items-center gap-2.5 px-4 py-2.5 rounded-full bg-gradient-to-r from-amber-500 via-amber-600 to-yellow-600 text-slate-950 font-bold shadow-2xl hover:brightness-110 active:brightness-95 transition-colors border border-amber-300/40 cursor-pointer text-xs"
           title="Ask Acharya AI (Vedic Astrological Intelligence)"
           aria-label="Ask Acharya AI"
         >
-          <span className="text-base animate-bounce">🪷</span>
+          <span className="text-base leading-none">🪷</span>
           <span className="hidden sm:inline">Ask Acharya AI</span>
         </button>
       )}

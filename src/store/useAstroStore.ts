@@ -9,6 +9,18 @@ import {
 import { POPULAR_CITIES } from "../engine/constants";
 import { calculateVedicEphemeris } from "../engine/ephemeris";
 import { resolveInitialLiveLocation, detectLiveBrowserLocation } from "../engine/geocoding";
+import {
+  CachedDobEntry,
+  STORAGE_RECENT_DOBS_KEY,
+  createCachedDobEntry,
+  isCachedDobMatch,
+  parseStoredCachedDobs,
+  refineCachedDobById,
+  removeCachedDob,
+  upsertCachedDob,
+} from "../lib/dobCache";
+
+export type { CachedDobEntry };
 
 export type ViewMode =
   | "3d"
@@ -172,6 +184,49 @@ function saveProfilesToStorage(profiles: BirthProfile[]) {
   } catch (_) {}
 }
 
+function saveCachedDobsToStorage(entries: CachedDobEntry[]) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(STORAGE_RECENT_DOBS_KEY, JSON.stringify(entries));
+  } catch (_) {}
+}
+
+function maybeRefineRecentCachedDob(
+  state: Pick<
+    AstroState,
+    "isLive" | "isPlaying" | "activeCachedDobId" | "cachedDobs" | "currentDate"
+  >,
+  updates: { location?: GeoLocation; gender?: "male" | "female" }
+): { cachedDobs: CachedDobEntry[]; activeCachedDobId: string | null } {
+  if (state.isLive || state.isPlaying || !state.activeCachedDobId) {
+    return {
+      cachedDobs: state.cachedDobs,
+      activeCachedDobId: state.activeCachedDobId,
+    };
+  }
+  const currentEntry = state.cachedDobs.find((e) => e.id === state.activeCachedDobId);
+  const isRecentUnnamedDob =
+    currentEntry &&
+    !currentEntry.profileName &&
+    Date.now() - currentEntry.cachedAt < 180_000 &&
+    Math.floor(new Date(currentEntry.dateIso).getTime() / 1000) ===
+      Math.floor(state.currentDate.getTime() / 1000);
+
+  if (!isRecentUnnamedDob) {
+    return {
+      cachedDobs: state.cachedDobs,
+      activeCachedDobId: state.activeCachedDobId,
+    };
+  }
+
+  const refined = refineCachedDobById(state.cachedDobs, state.activeCachedDobId, updates);
+  saveCachedDobsToStorage(refined.list);
+  return {
+    cachedDobs: refined.list,
+    activeCachedDobId: refined.updatedEntry?.id ?? state.activeCachedDobId,
+  };
+}
+
 function saveMatchmakingToStorage(state: MatchmakingStoreState) {
   if (typeof window === "undefined") return;
   try {
@@ -234,6 +289,8 @@ interface AstroState {
 
   // Profile Management & Persistence
   savedProfiles: BirthProfile[];
+  cachedDobs: CachedDobEntry[];
+  activeCachedDobId: string | null;
   activeProfileName: string | null;
   userEmail: string | null;
   isSyncingDb: boolean;
@@ -245,6 +302,24 @@ interface AstroState {
 
   // Actions
   setDate: (date: Date) => void;
+  applyDobDateTime: (
+    date: Date,
+    options?: {
+      location?: GeoLocation;
+      gender?: "male" | "female";
+      profileName?: string | null;
+    }
+  ) => CachedDobEntry | null;
+  recordCachedDob: (options?: {
+    date?: Date;
+    location?: GeoLocation;
+    gender?: "male" | "female";
+    ayanamsha?: AyanamshaType;
+    profileName?: string | null;
+  }) => CachedDobEntry | null;
+  loadCachedDob: (entry: CachedDobEntry) => void;
+  removeCachedDobById: (id: string) => void;
+  clearCachedDobs: () => void;
   stepTime: (amount: number, unit: "minute" | "hour" | "day" | "month" | "year" | "century") => void;
   setLocation: (loc: GeoLocation) => void;
   setAyanamsha: (type: AyanamshaType) => void;
@@ -287,7 +362,7 @@ interface AstroState {
   initFromStorage: () => void;
 }
 
-const defaultDate = new Date();
+const defaultDate = new Date("2026-01-01T06:30:00.000Z"); // Fixed SSR baseline; initFromStorage sets live Date or saved chart on mount
 const defaultLocation = POPULAR_CITIES[0]; // Varanasi
 const defaultAyanamsha: AyanamshaType = "Lahiri";
 const defaultHouseSystem: HouseSystem = "WholeSign";
@@ -351,6 +426,8 @@ export const useAstroStore = create<AstroState>((set, get) => ({
   chartRotationHouse: 1,
   chartReferenceLagna: null,
   savedProfiles: [],
+  cachedDobs: [],
+  activeCachedDobId: null,
   activeProfileName: null,
   userEmail: null,
   isSyncingDb: false,
@@ -577,16 +654,143 @@ export const useAstroStore = create<AstroState>((set, get) => ({
   },
 
   setDate: (date) => {
-    const { location, ayanamsha, houseSystem, nodeType, activeProfileName, gender, isPlaying } = get();
+    const { location, ayanamsha, houseSystem, nodeType, activeProfileName, gender, isPlaying, cachedDobs } = get();
     if (!isPlaying) {
       saveActiveChartToStorage(date, location, ayanamsha, activeProfileName, gender);
     }
+    const matched = !isPlaying
+      ? cachedDobs.find((e) => isCachedDobMatch(e, date, location, gender, false))
+      : null;
     set({
       isLive: false,
       currentDate: date,
+      activeCachedDobId: matched?.id ?? null,
       ephemeris: calculateVedicEphemeris(date, location, ayanamsha, houseSystem, nodeType),
     });
     syncGlobalLiveInterval(get, set);
+  },
+
+  recordCachedDob: (options = {}) => {
+    const state = get();
+    const targetDate = options.date ?? state.currentDate;
+    const targetLoc = options.location ?? state.location;
+    const targetGender = options.gender ?? state.gender;
+    const targetAya = options.ayanamsha ?? state.ayanamsha;
+    const targetName =
+      options.profileName !== undefined
+        ? options.profileName
+        : state.activeProfileName;
+
+    const entry = createCachedDobEntry({
+      date: targetDate,
+      location: targetLoc,
+      ayanamsha: targetAya,
+      gender: targetGender,
+      profileName: targetName,
+    });
+    if (!entry) return null;
+
+    const nextList = upsertCachedDob(state.cachedDobs, entry);
+    const savedEntry = nextList[0] || entry;
+    saveCachedDobsToStorage(nextList);
+    set({
+      cachedDobs: nextList,
+      activeCachedDobId: savedEntry.id,
+    });
+    return savedEntry;
+  },
+
+  applyDobDateTime: (date, options = {}) => {
+    if (!(date instanceof Date) || !Number.isFinite(date.getTime())) {
+      return null;
+    }
+    const state = get();
+    const nextLoc = options.location ?? state.location;
+    const nextGender = options.gender ?? state.gender;
+    const nextProfileName =
+      options.profileName !== undefined ? options.profileName : null;
+
+    const entry = createCachedDobEntry({
+      date,
+      location: nextLoc,
+      ayanamsha: state.ayanamsha,
+      gender: nextGender,
+      profileName: nextProfileName,
+    });
+
+    let nextList = state.cachedDobs;
+    let nextActiveCachedId: string | null = null;
+    if (entry) {
+      nextList = upsertCachedDob(state.cachedDobs, entry);
+      nextActiveCachedId = (nextList[0] || entry).id;
+      saveCachedDobsToStorage(nextList);
+    }
+
+    const effectiveProfileName =
+      nextProfileName || (nextList[0]?.signature === entry?.signature ? nextList[0]?.profileName || null : null);
+
+    saveActiveChartToStorage(date, nextLoc, state.ayanamsha, effectiveProfileName, nextGender);
+    set({
+      isLive: false,
+      isPlaying: false,
+      currentDate: date,
+      location: nextLoc,
+      gender: nextGender,
+      activeProfileName: effectiveProfileName,
+      cachedDobs: nextList,
+      activeCachedDobId: nextActiveCachedId,
+      chartRotationHouse: 1,
+      chartReferenceLagna: null,
+      ephemeris: calculateVedicEphemeris(date, nextLoc, state.ayanamsha, state.houseSystem, state.nodeType),
+    });
+    syncGlobalLiveInterval(get, set);
+    return nextList[0] || entry;
+  },
+
+  loadCachedDob: (entry) => {
+    const date = new Date(entry.dateIso);
+    if (!Number.isFinite(date.getTime())) return;
+    const { houseSystem, nodeType } = get();
+    const loc = entry.location;
+    const aya = entry.ayanamsha || "Lahiri";
+    const profGender = entry.gender || "male";
+    const cleanProfileName = entry.profileName || null;
+
+    saveActiveChartToStorage(date, loc, aya, cleanProfileName, profGender);
+
+    set({
+      isLive: false,
+      isPlaying: false,
+      currentDate: date,
+      location: loc,
+      ayanamsha: aya,
+      gender: profGender,
+      activeProfileName: cleanProfileName,
+      activeCachedDobId: entry.id,
+      chartRotationHouse: 1,
+      chartReferenceLagna: null,
+      ephemeris: calculateVedicEphemeris(date, loc, aya, houseSystem, nodeType),
+    });
+    syncGlobalLiveInterval(get, set);
+  },
+
+  removeCachedDobById: (id) => {
+    const { cachedDobs, activeCachedDobId } = get();
+    const nextList = removeCachedDob(cachedDobs, id);
+    saveCachedDobsToStorage(nextList);
+    set({
+      cachedDobs: nextList,
+      activeCachedDobId: activeCachedDobId === id ? null : activeCachedDobId,
+    });
+  },
+
+  clearCachedDobs: () => {
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(STORAGE_RECENT_DOBS_KEY, JSON.stringify([]));
+      } catch (_) {}
+    }
+    set({ cachedDobs: [], activeCachedDobId: null });
   },
 
   setIsLive: (isLive: boolean) => {
@@ -598,6 +802,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
         isPlaying: false,
         currentDate: liveNow,
         activeProfileName: "🔴 Live Transit (Now)",
+        activeCachedDobId: null,
         ephemeris: calculateVedicEphemeris(liveNow, location, ayanamsha, houseSystem, nodeType),
       });
     } else {
@@ -645,11 +850,14 @@ export const useAstroStore = create<AstroState>((set, get) => ({
   },
 
   setLocation: (loc) => {
-    const { currentDate, ayanamsha, houseSystem, nodeType, activeProfileName, gender } = get();
-    saveActiveChartToStorage(currentDate, loc, ayanamsha, activeProfileName, gender);
+    const state = get();
+    const refined = maybeRefineRecentCachedDob(state, { location: loc });
+    saveActiveChartToStorage(state.currentDate, loc, state.ayanamsha, state.activeProfileName, state.gender);
     set({
       location: loc,
-      ephemeris: calculateVedicEphemeris(currentDate, loc, ayanamsha, houseSystem, nodeType),
+      cachedDobs: refined.cachedDobs,
+      activeCachedDobId: refined.activeCachedDobId,
+      ephemeris: calculateVedicEphemeris(state.currentDate, loc, state.ayanamsha, state.houseSystem, state.nodeType),
     });
   },
 
@@ -679,9 +887,14 @@ export const useAstroStore = create<AstroState>((set, get) => ({
   },
 
   setGender: (gender) => {
-    const { currentDate, location, ayanamsha, activeProfileName } = get();
-    saveActiveChartToStorage(currentDate, location, ayanamsha, activeProfileName, gender);
-    set({ gender });
+    const state = get();
+    const refined = maybeRefineRecentCachedDob(state, { gender });
+    saveActiveChartToStorage(state.currentDate, state.location, state.ayanamsha, state.activeProfileName, gender);
+    set({
+      gender,
+      cachedDobs: refined.cachedDobs,
+      activeCachedDobId: refined.activeCachedDobId,
+    });
   },
 
   setMatchmakingBoy: (data) => {
@@ -791,6 +1004,13 @@ export const useAstroStore = create<AstroState>((set, get) => ({
       gender: chosenGender,
       userEmail: effectiveEmail || userEmail,
     });
+    get().recordCachedDob({
+      date: currentDate,
+      location,
+      ayanamsha,
+      gender: chosenGender,
+      profileName: cleanName,
+    });
 
     if (effectiveEmail && typeof window !== "undefined") {
       localStorage.setItem(STORAGE_USER_EMAIL_KEY, effectiveEmail);
@@ -824,13 +1044,14 @@ export const useAstroStore = create<AstroState>((set, get) => ({
   },
 
   loadProfile: (profile) => {
-    const { houseSystem, nodeType } = get();
+    const { houseSystem, nodeType, cachedDobs } = get();
     const date = new Date(profile.dateIso);
     const loc = profile.location;
     const aya = profile.ayanamsha || "Lahiri";
     const profGender = profile.gender || "male";
 
     saveActiveChartToStorage(date, loc, aya, profile.name, profGender);
+    const matchedCached = cachedDobs.find((e) => isCachedDobMatch(e, date, loc, profGender, false));
 
     set({
       isLive: false,
@@ -838,6 +1059,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
       location: loc,
       ayanamsha: aya,
       activeProfileName: profile.name,
+      activeCachedDobId: matchedCached?.id ?? null,
       gender: profGender,
       chartRotationHouse: 1,
       chartReferenceLagna: null,
@@ -877,6 +1099,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
       currentDate: liveNow,
       location: targetLoc,
       activeProfileName: "🔴 Live Transit (Now)",
+      activeCachedDobId: null,
       chartRotationHouse: 1,
       chartReferenceLagna: null,
       ephemeris: calculateVedicEphemeris(liveNow, targetLoc, ayanamsha, houseSystem, nodeType),
@@ -888,6 +1111,8 @@ export const useAstroStore = create<AstroState>((set, get) => ({
     if (typeof window === "undefined") return;
     try {
       const profiles = getStoredProfiles();
+      const rawRecentDobs = localStorage.getItem(STORAGE_RECENT_DOBS_KEY);
+      let recentDobs = parseStoredCachedDobs(rawRecentDobs);
       const storedMatchmaking = getStoredMatchmaking();
       const storedEmail = localStorage.getItem(STORAGE_USER_EMAIL_KEY);
       const rawActive = localStorage.getItem(STORAGE_ACTIVE_KEY);
@@ -922,9 +1147,31 @@ export const useAstroStore = create<AstroState>((set, get) => ({
       }
 
       const isTargetLive = targetProfileName === "🔴 Live Transit (Now)";
+
+      // On first upgrade for a user who already had an active non-live DOB, seed recent DOB history
+      if (rawRecentDobs === null && rawActive && !isTargetLive) {
+        const seeded = createCachedDobEntry({
+          date: targetDate,
+          location: targetLoc,
+          ayanamsha: targetAya,
+          gender: targetGender,
+          profileName: targetProfileName,
+        });
+        if (seeded) {
+          recentDobs = [seeded];
+          saveCachedDobsToStorage(recentDobs);
+        }
+      }
+
+      const matchedCached = !isTargetLive
+        ? recentDobs.find((e) => isCachedDobMatch(e, targetDate, targetLoc, targetGender, false)) || null
+        : null;
+
       const { houseSystem, nodeType } = get();
       set({
         savedProfiles: profiles,
+        cachedDobs: recentDobs,
+        activeCachedDobId: matchedCached?.id ?? null,
         isLive: isTargetLive,
         currentDate: targetDate,
         location: targetLoc,

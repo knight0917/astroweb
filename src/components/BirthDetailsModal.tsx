@@ -25,9 +25,7 @@ export default function BirthDetailsModal({
     currentDate,
     gender: storeGender,
     activeProfileName,
-    setLocation,
-    setDate,
-    setGender,
+    applyDobDateTime,
     saveProfile,
   } = useAstroStore();
 
@@ -110,10 +108,12 @@ export default function BirthDetailsModal({
 
       const finalGender: "male" | "female" = gender === "female" ? "female" : "male";
 
-      // Update global Astro store
-      setLocation(selectedLoc);
-      setDate(targetUtcDate);
-      setGender(finalGender);
+      // Update global Astro store and automatically persist in recent DOB cache
+      applyDobDateTime(targetUtcDate, {
+        location: selectedLoc,
+        gender: finalGender,
+        profileName: finalName,
+      });
       saveProfile(finalName, false, finalGender);
 
       onClose();

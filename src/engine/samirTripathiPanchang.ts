@@ -729,14 +729,27 @@ export function calculateSamirTripathiPanchang(
   const observer = new Astronomy.Observer(location.latitude, location.longitude, location.elevation || 0);
   const astroTime = Astronomy.MakeTime(date);
 
-  // 1. Sunrise & Sunset
-  const sunriseResult = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, +1, astroTime, 1);
-  const sunsetResult = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, -1, astroTime, 1);
+  // 1. Sunrise & Sunset anchored from local calendar midnight (00:00 in observer timezone)
+  const localClock = new Date(date.getTime() + tzOffset * 3600 * 1000);
+  const localMidnightUtcMs =
+    Date.UTC(localClock.getUTCFullYear(), localClock.getUTCMonth(), localClock.getUTCDate(), 0, 0, 0) -
+    tzOffset * 3600 * 1000;
+  const localMidnightAstroTime = Astronomy.MakeTime(new Date(localMidnightUtcMs));
 
-  const sunrise = sunriseResult ? sunriseResult.date : new Date(date.getFullYear(), date.getMonth(), date.getDate(), 6, 0);
-  let sunset = sunsetResult ? sunsetResult.date : new Date(date.getFullYear(), date.getMonth(), date.getDate(), 18, 15);
+  const sunriseResult = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, +1, localMidnightAstroTime, 1);
+  const sunsetResult = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, -1, localMidnightAstroTime, 1);
+
+  const sunrise = sunriseResult ? sunriseResult.date : new Date(localMidnightUtcMs + 6 * 3600 * 1000);
+  let sunset = sunsetResult ? sunsetResult.date : new Date(localMidnightUtcMs + 18.25 * 3600 * 1000);
   if (sunset.getTime() < sunrise.getTime()) {
-    sunset = new Date(sunrise.getTime() + 12 * 3600 * 1000);
+    const afterSunriseRes = Astronomy.SearchRiseSet(
+      Astronomy.Body.Sun,
+      observer,
+      -1,
+      Astronomy.MakeTime(new Date(sunrise.getTime() + 60_000)),
+      1
+    );
+    sunset = afterSunriseRes ? afterSunriseRes.date : new Date(sunrise.getTime() + 12 * 3600 * 1000);
   }
 
   // Next sunrise

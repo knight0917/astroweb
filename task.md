@@ -2064,5 +2064,62 @@
   - [x] Validate generated PowerShell script syntax using `powershell.exe` AST parser on Windows.
   - [x] Run `npx tsc --noEmit`, `npm test`, and `npm run build` with 0 errors.
 
+---
+
+# Phase 74: Auto-Cached Recent DOB History & Instant Dual-DOB Switcher
+
+## Status: Complete & Verified (All 167 Tests Passing & Next.js Build Clean)
+- **Trigger Keywords**: `audit-code-review`, `dob-cache`, `localstorage-persistence`, `zustand-store`, `boundary-validation`, `quick-switch-ui`
+- **Single Source of Truth**: Automatically cache every manually applied DOB (`DAY/MONTH/YEAR @ TIME` in desktop bar, mobile date picker, 3D Time dock, and Life Report modal) into persistent `localStorage` (`vedic_recent_dob_history`, immune to 24h transient cache wipe) and render a 1-click quick-switcher across all chart views so switching between two or more DOBs requires zero re-entry or manual profile naming.
+
+## Phases & Milestones
+
+- [x] **Phase 74.1: Pure Boundary-Validated DOB Cache Utilities (`src/lib/dobCache.ts`)**
+  - [x] Implement `CachedDobEntry`, `STORAGE_RECENT_DOBS_KEY` (`vedic_recent_dob_history`), signature deduplication, local timezone formatting, in-place place/gender refinement, and strict `parseStoredCachedDobs` boundary validation.
+
+- [x] **Phase 74.2: Zustand Store Integration (`src/store/useAstroStore.ts`)**
+  - [x] Add `cachedDobs`, `activeCachedDobId`, `applyDobDateTime`, `recordCachedDob`, `loadCachedDob`, `removeCachedDobById`, and `clearCachedDobs`.
+  - [x] Hydrate `cachedDobs` cleanly inside `initFromStorage()` without interfering with live transit or 24h transient cleanup.
+
+- [x] **Phase 74.3: 1-Click Switcher UI & Entry Hooks (`src/components/TimeTravelSlider.tsx`, `src/components/VerticalTimeTravel.tsx`, `src/components/BirthDetailsModal.tsx`, `src/components/CachedDobChips.tsx`)**
+  - [x] Wire `applyDobDateTime` across `TimeTravelSlider`, `VerticalTimeTravel`, and `BirthDetailsModal` (leaving playback/scrubbing ticks unpolluted).
+  - [x] Render instant 1-click cached DOB pill switcher in `TimeTravelSlider`, mobile date modal, Saved Charts modal, and 3D `VerticalTimeTravel`.
+
+- [x] **Phase 74.4: Automated Unit Tests, Production Build & Browser E2E Verification (`tests/engine.test.mjs`)**
+  - [x] Add Phase 74 test cases covering dual-DOB switching, deduplication, cap enforcement, corrupt storage safety, and cleanup-key isolation.
+  - [x] Run `npx tsc --noEmit`, `npm test`, `npm run build`, and live browser reload/switch tests.
+
+---
+
+# Phase 75: Chatbot Reliability, Per-DOB Thread Sync, Astro-Time & UX Repair
+
+## Status: Complete & Verified (All 168 Tests Passing, 6/6 Eval Checks & Next.js Build Clean)
+- **Trigger Keywords**: `audit-code-review`, `systematic-debugging`, `astro-chat-api`, `sse-timeout-resilience`, `dob-thread-isolation`, `markdown-parser`, `hydration-mismatch`, `astronomy-sunrise-fix`, `eval-harness`
+- **Single Source of Truth**: Resolve every defect uncovered during live QA and `eval:chat` so live `/api/astro-chat` consultations never stall for ~60s on `503`/`timeout`, per-DOB chatbot threads never race or leak loading spinners across DOB switches, `today panchang` computes sunrise/sunset from local midnight and renders bold/italic markdown cleanly, `Ask Acharya AI` opens reliably via pointer and keyboard without desktop bar overlap, `Minified React error #418` hydration mismatch is eliminated, and `npm run eval:chat` reaches `6/6 (100%)`.
+
+## Phases & Milestones
+
+- [x] **Phase 75.1: Live AI Streaming Resilience & Fast Failover (`src/app/api/astro-chat/route.ts`, `src/components/AstroChatbot.tsx`, `src/lib/embeddingService.ts`)**
+  - [x] Bound total upstream deadline in `route.ts` (`14s` connect timeout cleared on stream open, skip redundant 3B non-streaming re-cascade, and return structured `503` / `429` JSON instead of opaque `502`).
+  - [x] Tighten RAG embedding timeout in `embeddingService.ts` (`2.5s`) and stop duplicate `/api/astro-chat` retries inside `AstroChatbot.tsx` when server returns explicit error statuses.
+
+- [x] **Phase 75.2: Per-DOB Thread Persistence & Loading Abort Guard (`src/components/AstroChatbot.tsx`)**
+  - [x] Track loaded thread ownership (`threadState.ownerKey`) so saving never writes previous-DOB messages into a newly switched `profileThreadKey`.
+  - [x] Abort any active `streamAbortRef.current` request and reset `setIsLoading(false)` cleanly whenever `profileThreadKey` changes on DOB switch.
+
+- [x] **Phase 75.3: Instant Panchang Accuracy & Markdown Fix (`src/engine/samirTripathiPanchang.ts`, `src/components/AstroChatbot.tsx`)**
+  - [x] Anchor `Astronomy.SearchRiseSet` in `calculateSamirTripathiPanchang` to the observer timezone's **local midnight** (`00:00`) for that calendar date instead of current wall time, eliminating bogus `tomorrow sunrise < today sunset` (`+12h` fallback like `7:45 AM / 7:45 PM`).
+  - [x] Upgrade `formatInlineMarkdown` in `AstroChatbot.tsx` so nested `*italics*` inside `**bold**` (e.g. `**Tithi (... | *तिथेः...*):**`) parse cleanly without leaving literal `**`.
+
+- [x] **Phase 75.4: Trigger Stability, Desktop Drawer Framing, Hydration & Year Scroll Fix (`src/app/page.tsx`, `src/app/report/page.tsx`, `src/components/AstroChatbot.tsx`, `src/components/TimeTravelSlider.tsx`, `src/components/VerticalTimeTravel.tsx`, `src/store/useAstroStore.ts`)**
+  - [x] Replace `animate-bounce` inside the fixed `Ask Acharya AI` button (`src/app/page.tsx`) with stable static bounds so mouse clicks always trigger immediately.
+  - [x] Fix compact drawer header clipping (`min-w-0 flex-1` + `flex-shrink-0` buttons + `sm:w-[465px]`) so all controls including the close `✕` button stay cleanly inside the drawer.
+  - [x] Stabilize SSR initial `defaultDate` in `useAstroStore.ts`, guard initial clock text behind `mounted` in `TimeTravelSlider.tsx` to eliminate `Minified React error #418`, call `initFromStorage()` on `/report` refresh fallback, and add `onWheel` blur on numeric date/time inputs.
+
+- [x] **Phase 75.5: Evaluation Harness Alignment, Unit Tests & Full Re-Verification (`scripts/evaluateChatbotResponses.mjs`, `tests/engine.test.mjs`)**
+  - [x] Align `scripts/evaluateChatbotResponses.mjs` assertions (`Indu Lagna`, `RashiTulyaNavamshaResult.planets` `Record`, and `Active Mahadasha` string match in `chatContext.ts`) so `npm run eval:chat` passes `6/6 (100%)`.
+  - [x] Add Phase 75 unit test in `tests/engine.test.mjs` verifying midday `calculateSamirTripathiPanchang` sunrise/sunset (< 10.5h winter day at `45° N`).
+  - [x] Re-run `npx tsc --noEmit`, `npm run eval:chat`, `npm test`, and `npm run build` with 0 errors.
+
 
 

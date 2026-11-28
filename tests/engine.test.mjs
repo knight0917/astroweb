@@ -10087,3 +10087,146 @@ test("Phase 73: Cross-User PC Voice Wake Launcher Generator, Adversarial Sanitiz
     assert.ok(astCheck.includes("AST_OK"), "Generated PowerShell script must pass PowerShell Parser AST validation");
   }
 });
+
+test("Phase 74: Auto-Cached Recent DOB History, Dual-DOB Switching & Boundary Validation", async () => {
+  const {
+    MAX_CACHED_DOBS,
+    STORAGE_RECENT_DOBS_KEY,
+    createCachedDobEntry,
+    isCachedDobMatch,
+    parseStoredCachedDobs,
+    refineCachedDobById,
+    removeCachedDob,
+    upsertCachedDob,
+  } = await import("../src/lib/dobCache.ts");
+  const { POPULAR_CITIES } = await import("../src/engine/constants.ts");
+
+  const varanasi = POPULAR_CITIES[0];
+  const patna = POPULAR_CITIES.find((c) => c.cityName === "Patna") || {
+    cityName: "Patna",
+    country: "India",
+    latitude: 25.5941,
+    longitude: 85.1376,
+    elevation: 53,
+    timezoneOffsetHours: 5.5,
+  };
+
+  // 1. Storage key must stay isolated from 24h transient cache invalidation prefixes
+  assert.ok(
+    !STORAGE_RECENT_DOBS_KEY.startsWith("vedic_cache_") &&
+      !STORAGE_RECENT_DOBS_KEY.startsWith("vedic_transient_"),
+    "Recent DOB cache key must survive 24h transient cache cleanup"
+  );
+
+  // 2. Switching between two entered DOBs stores both without losing the first
+  const dob1Date = new Date(Date.UTC(1995, 7, 15, 3, 0, 0)); // 1995-08-15 08:30 IST
+  const dob2Date = new Date(Date.UTC(1998, 2, 22, 8, 45, 0)); // 1998-03-22 14:15 IST
+
+  const entry1 = createCachedDobEntry({
+    date: dob1Date,
+    location: patna,
+    ayanamsha: "Lahiri",
+    gender: "male",
+    nowMs: 1000,
+  });
+  const entry2 = createCachedDobEntry({
+    date: dob2Date,
+    location: varanasi,
+    ayanamsha: "Lahiri",
+    gender: "female",
+    nowMs: 2000,
+  });
+
+  assert.ok(entry1 && entry2);
+  assert.strictEqual(entry1.dob, "1995-08-15");
+  assert.strictEqual(entry1.time, "08:30");
+  assert.strictEqual(entry1.label, "15 Aug 1995 • 08:30");
+  assert.strictEqual(entry2.dob, "1998-03-22");
+  assert.strictEqual(entry2.time, "14:15");
+
+  let cacheList = upsertCachedDob([], entry1);
+  cacheList = upsertCachedDob(cacheList, entry2);
+  assert.strictEqual(cacheList.length, 2, "Both DOBs must be preserved in cache");
+  assert.strictEqual(cacheList[0].dob, "1998-03-22");
+  assert.strictEqual(cacheList[1].dob, "1995-08-15");
+
+  // Active match check works accurately for 1-click dual switching
+  assert.strictEqual(isCachedDobMatch(entry1, dob1Date, patna, "male", false), true);
+  assert.strictEqual(isCachedDobMatch(entry2, dob1Date, patna, "male", false), false);
+  assert.strictEqual(isCachedDobMatch(entry1, dob1Date, patna, "male", true), false, "Must be inactive while in Live Transit");
+
+  // 3. Re-entering identical DOB/Time/Place deduplicates instead of duplicating entries
+  const dupEntry1 = createCachedDobEntry({
+    date: dob1Date,
+    location: patna,
+    ayanamsha: "Lahiri",
+    gender: "male",
+    profileName: "Brother",
+    nowMs: 3000,
+  });
+  assert.ok(dupEntry1);
+  cacheList = upsertCachedDob(cacheList, dupEntry1);
+  assert.strictEqual(cacheList.length, 2, "Duplicate DOB+location+gender must merge in place");
+  assert.strictEqual(cacheList[0].profileName, "Brother");
+
+  // 4. Refining place shortly after applying DOB updates signature cleanly without leaving stale duplicate
+  const refined = refineCachedDobById(cacheList, cacheList[0].id, { location: varanasi }, 4000);
+  assert.ok(refined.updatedEntry);
+  assert.strictEqual(refined.updatedEntry.location.cityName, varanasi.cityName);
+  assert.strictEqual(refined.list.length, 2);
+
+  // 5. Capacity enforcement (MAX_CACHED_DOBS = 12)
+  let bigList = [];
+  for (let i = 0; i < MAX_CACHED_DOBS + 5; i++) {
+    const d = new Date(Date.UTC(1990 + i, 0, 1, 6, 0, 0));
+    const e = createCachedDobEntry({
+      date: d,
+      location: patna,
+      ayanamsha: "Lahiri",
+      gender: "male",
+      nowMs: 10000 + i,
+    });
+    if (e) bigList = upsertCachedDob(bigList, e);
+  }
+  assert.strictEqual(bigList.length, MAX_CACHED_DOBS, "Cache must enforce maximum entry cap");
+
+  // 6. Remove entry & corrupt storage boundary validation
+  const afterRemove = removeCachedDob(cacheList, cacheList[0].id);
+  assert.strictEqual(afterRemove.length, 1);
+
+  assert.deepStrictEqual(parseStoredCachedDobs(null), []);
+  assert.deepStrictEqual(parseStoredCachedDobs("{not-json"), []);
+  const sanitized = parseStoredCachedDobs(
+    JSON.stringify([
+      { dateIso: "invalid-date", location: patna },
+      { dateIso: dob1Date.toISOString(), location: { cityName: "Bad", latitude: 999, longitude: 0, timezoneOffsetHours: 0 } },
+      entry1,
+      entry1, // duplicate should be dropped
+    ])
+  );
+  assert.strictEqual(sanitized.length, 1, "Malformed and duplicate stored entries must be dropped safely");
+  assert.strictEqual(sanitized[0].dob, "1995-08-15");
+});
+
+test("Phase 75: Midday Panchanga Sunrise/Sunset Anchoring & Chatbot Prompt Evaluation Guardrails", async () => {
+  const { calculateSamirTripathiPanchang } = await import("../src/engine/samirTripathiPanchang.ts");
+
+  // 1. Querying Panchang midday at winter mid-latitude (Collegno 45.07N, Nov 28 10:47 CET)
+  // must find THAT morning's sunrise and evening sunset (day duration < 10h, NOT 12h fallback).
+  const collegno = {
+    cityName: "Collegno",
+    country: "Italy",
+    latitude: 45.07,
+    longitude: 7.60,
+    elevation: 300,
+    timezoneOffsetHours: 1,
+  };
+  const middayWinter = new Date("2026-11-28T09:47:00Z"); // 10:47 CET (well after sunrise)
+  const p = calculateSamirTripathiPanchang(middayWinter, collegno, "Lahiri");
+
+  const dayHours = (p.sunset.getTime() - p.sunrise.getTime()) / (3600 * 1000);
+  assert.ok(p.sunset.getTime() > p.sunrise.getTime(), "Sunset must follow sunrise on the same local day");
+  assert.ok(dayHours > 7.5 && dayHours < 10.5, `Winter 45N day duration must be ~9h (got ${dayHours.toFixed(2)}h, sunrise=${p.sunriseFormatted}, sunset=${p.sunsetFormatted})`);
+  assert.notStrictEqual(p.sunriseFormatted, "7:45 AM", "Must compute real sunrise rather than fallback when queried midday");
+  assert.ok(!p.dayDurationFormatted.startsWith("12h 0m"), "Winter 45N day must not trigger +12h fallback");
+});
