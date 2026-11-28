@@ -97,3 +97,21 @@ test_*.js
 *.sql
 *.tar.gz
 restored_backup*
+
+# Browser E2E outputs, temporary directories & local caches
+/tmp/
+/.tmp/
+/temp/
+/.cache/
+.eslintcache
+playwright-report/
+test-results/
+.playwright-mcp/
+
+# Diagnostic scripts & downloaded/generated PC voice launcher files
+diag-*.mjs
+diag_*.mjs
+diag-*.ts
+diag_*.ts
+Purohitji-AI-Voice-Launcher*.cmd
+PurohitjiVoiceLauncher*.ps1

@@ -360,11 +360,12 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Valid production Gemini models in priority order (no non-existent 404 aliases)
+    // Valid production Gemini 2026 models in speed + availability priority order
     const candidateModels = [
-      "gemini-2.5-flash",
-      "gemini-2.0-flash",
-      "gemini-2.0-flash-lite",
+      "gemini-3.5-flash-lite",
+      "gemini-flash-lite-latest",
+      "gemini-3.5-flash",
+      "gemini-3.8-flash",
       "gemini-flash-latest",
     ];
 

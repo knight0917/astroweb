@@ -2100,6 +2100,7 @@
 ## Phases & Milestones
 
 - [x] **Phase 75.1: Live AI Streaming Resilience & Fast Failover (`src/app/api/astro-chat/route.ts`, `src/components/AstroChatbot.tsx`, `src/lib/embeddingService.ts`)**
+  - [x] Migrate retired 404 Gemini model IDs (`gemini-2.5-flash`, `gemini-2.0-flash`, `gemini-2.0-flash-lite`) to verified live 2026 models (`gemini-3.5-flash-lite`, `gemini-flash-lite-latest`, `gemini-3.5-flash`, `gemini-3.8-flash`, `gemini-flash-latest`) in both `route.ts` and client BYOK fallback (`AstroChatbot.tsx`).
   - [x] Bound total upstream deadline in `route.ts` (`14s` connect timeout cleared on stream open, skip redundant 3B non-streaming re-cascade, and return structured `503` / `429` JSON instead of opaque `502`).
   - [x] Tighten RAG embedding timeout in `embeddingService.ts` (`2.5s`) and stop duplicate `/api/astro-chat` retries inside `AstroChatbot.tsx` when server returns explicit error statuses.
 
