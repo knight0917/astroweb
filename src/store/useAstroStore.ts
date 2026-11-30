@@ -25,7 +25,6 @@ export type { CachedDobEntry };
 export type ViewMode =
   | "3d"
   | "kundli-north"
-  | "pre-market"
   | "dasha"
   | "gochar"
   | "choghadiya"

@@ -1696,7 +1696,7 @@
 
 # Phase 63: Italian Morning Pre-Market Trading Terminal & Multi-Timeframe Ephemeris Engine (Rome CET/CEST)
 
-## Status: Complete & Verified (All 155 Tests Passing & 0 TS Errors)
+## Status: Removed cleanly (`morningTradingBriefing`, `PreMarketTradingView`, `morning-brief` script & `"pre-market"` view mode deleted)
 - **Trigger Keywords**: `morning-trading-brief`, `rome-market-terminal`, `multi-timeframe-trading`, `dina-ratri-horas`, `q1-q4-microstructure`, `italian-timeframe-forecast`
 - **Scope**: Build an automated pre-market trading briefing engine and CLI calibrated to Rome, Italy (CET/CEST) that computes Daily Macro Regime, 24-hour H1 session roadmap, and M15 quarterly microstructure execution guides for any active trading morning.
 
