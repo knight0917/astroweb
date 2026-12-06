@@ -10188,3 +10188,193 @@ test("Phase 75: Midday Panchanga Sunrise/Sunset Anchoring & Chatbot Prompt Evalu
   assert.notStrictEqual(p.sunriseFormatted, "7:45 AM", "Must compute real sunrise rather than fallback when queried midday");
   assert.ok(!p.dayDurationFormatted.startsWith("12h 0m"), "Winter 45N day must not trigger +12h fallback");
 });
+
+test("Phase 76: Editable Saved Birth Charts (DB updateChart, IDOR Ownership Guard, Seconds Preservation & Store updateProfile)", async () => {
+  const { saveChart, updateChart, getChartsByEmail, deleteChart } = await import("../src/lib/db.ts");
+  const { useAstroStore } = await import("../src/store/useAstroStore.ts");
+  const { POPULAR_CITIES } = await import("../src/engine/constants.ts");
+
+  const ownerEmail = `phase76_test_${Date.now()}@example.com`;
+  const attackerEmail = `phase76_attacker_${Date.now()}@example.com`;
+  const varanasi = POPULAR_CITIES[0];
+  const patna = POPULAR_CITIES.find((c) => c.cityName === "Patna") || {
+    cityName: "Patna",
+    country: "India",
+    latitude: 25.5941,
+    longitude: 85.1376,
+    elevation: 53,
+    timezoneOffsetHours: 5.5,
+  };
+
+  const chartId1 = `knd_p76_1_${Date.now()}`;
+  const chartId2 = `knd_p76_2_${Date.now()}`;
+
+  try {
+    // 1. Save two initial DB charts under ownerEmail
+    const saved1 = await saveChart({
+      id: chartId1,
+      userEmail: ownerEmail,
+      name: "Original Native",
+      gender: "male",
+      dateIso: "1995-10-15T06:30:00.000Z",
+      dob: "1995-10-15",
+      time: "12:00",
+      location: varanasi,
+      ayanamsha: "Lahiri",
+      houseSystem: "WholeSign",
+      isDefault: true,
+      notes: "Initial BTR estimate",
+    });
+    const saved2 = await saveChart({
+      id: chartId2,
+      userEmail: ownerEmail,
+      name: "Sibling Chart",
+      gender: "female",
+      dateIso: "1998-03-22T08:45:00.000Z",
+      dob: "1998-03-22",
+      time: "14:15",
+      location: patna,
+      ayanamsha: "Lahiri",
+      houseSystem: "WholeSign",
+      isDefault: false,
+    });
+
+    assert.strictEqual(saved1.id, chartId1);
+    assert.strictEqual(saved2.id, chartId2);
+
+    // 2. IDOR guard: attacker email cannot update owner's chart
+    const crossEmailAttempt = await updateChart({
+      id: chartId1,
+      userEmail: attackerEmail,
+      name: "Tampered Chart",
+      gender: "male",
+      dateIso: "1995-10-15T06:30:00.000Z",
+      dob: "1995-10-15",
+      time: "12:00",
+      location: varanasi,
+      ayanamsha: "Lahiri",
+      houseSystem: "WholeSign",
+      isDefault: true,
+    }).catch((err) => err);
+    assert.ok(
+      crossEmailAttempt === null ||
+        (crossEmailAttempt instanceof Error && /ownership|Forbidden/i.test(crossEmailAttempt.message)),
+      "Cross-email chart update must be blocked"
+    );
+
+    // 3. Updating non-existent chart ID under owner returns null cleanly
+    const missingUpdate = await updateChart({
+      id: "knd_does_not_exist_p76",
+      userEmail: ownerEmail,
+      name: "Missing",
+      gender: "male",
+      dateIso: "1995-10-15T06:30:00.000Z",
+      dob: "1995-10-15",
+      time: "12:00",
+      location: varanasi,
+      ayanamsha: "Lahiri",
+      houseSystem: "WholeSign",
+      isDefault: false,
+    });
+    assert.strictEqual(missingUpdate, null);
+
+    // 4. Legitimate update preserves createdAt, updates second-level :SS precision, place, notes, and clears sibling isDefault when chart 2 becomes default
+    const updated1 = await updateChart({
+      id: chartId1,
+      userEmail: ownerEmail,
+      name: "Rectified Native",
+      gender: "male",
+      dateIso: "1995-10-15T06:30:42.000Z",
+      dob: "1995-10-15",
+      time: "12:00:42",
+      location: patna,
+      ayanamsha: "KP",
+      houseSystem: "WholeSign",
+      isDefault: true,
+      notes: "Rectified +42 seconds per D-60 cusp",
+    });
+    assert.ok(updated1);
+    assert.strictEqual(updated1.name, "Rectified Native");
+    assert.strictEqual(updated1.time, "12:00:42");
+    assert.strictEqual(updated1.ayanamsha, "KP");
+    assert.strictEqual(updated1.location.cityName, patna.cityName);
+    assert.strictEqual(updated1.notes, "Rectified +42 seconds per D-60 cusp");
+    assert.strictEqual(updated1.createdAt, saved1.createdAt, "createdAt must remain stable across updates");
+
+    const updated2 = await updateChart({
+      id: chartId2,
+      userEmail: ownerEmail,
+      name: "Sibling Chart Updated",
+      gender: "female",
+      dateIso: "1998-03-22T08:45:19.000Z",
+      dob: "1998-03-22",
+      time: "14:15:19",
+      location: varanasi,
+      ayanamsha: "Lahiri",
+      houseSystem: "WholeSign",
+      isDefault: true,
+      notes: "Promoted to default",
+    });
+    assert.ok(updated2);
+
+    const fetched = await getChartsByEmail(ownerEmail);
+    const db1 = fetched.find((c) => c.id === chartId1);
+    const db2 = fetched.find((c) => c.id === chartId2);
+    assert.ok(db1 && db2);
+    assert.strictEqual(db1.time, "12:00:42");
+    assert.strictEqual(db1.isDefault, false, "Promoting chart 2 as default must clear chart 1 isDefault");
+    assert.strictEqual(db2.isDefault, true);
+    assert.strictEqual(db2.time, "14:15:19");
+
+    // 5. Verify Zustand store tracks activeProfileId on loadProfile & recalculates ephemeris on updateProfile
+    const store = useAstroStore.getState();
+    store.setUserEmail(null);
+    useAstroStore.setState({
+      savedProfiles: [
+        {
+          id: "local_p76",
+          name: "Local Test Chart",
+          dateIso: "1995-10-15T06:30:00.000Z",
+          dob: "1995-10-15",
+          time: "12:00",
+          location: varanasi,
+          ayanamsha: "Lahiri",
+          houseSystem: "WholeSign",
+          gender: "male",
+          isDefault: false,
+          savedAt: Date.now(),
+        },
+      ],
+    });
+    store.loadProfile(useAstroStore.getState().savedProfiles[0]);
+    assert.strictEqual(useAstroStore.getState().activeProfileId, "local_p76");
+    const lagnaBefore = useAstroStore.getState().ephemeris.ascendant.siderealLongitude;
+
+    const editedLocal = await store.updateProfile("local_p76", {
+      name: "Local Rectified",
+      dateIso: "1995-10-15T06:31:35.000Z",
+      location: patna,
+      gender: "female",
+      ayanamsha: "KP",
+      isDefault: true,
+      notes: "Store update check",
+    });
+
+    const afterState = useAstroStore.getState();
+    assert.strictEqual(editedLocal.name, "Local Rectified");
+    assert.strictEqual(editedLocal.time, "12:01:35");
+    assert.strictEqual(afterState.activeProfileId, "local_p76");
+    assert.strictEqual(afterState.activeProfileName, "Local Rectified");
+    assert.strictEqual(afterState.currentDate.toISOString(), "1995-10-15T06:31:35.000Z");
+    assert.strictEqual(afterState.location.cityName, patna.cityName);
+    assert.strictEqual(afterState.gender, "female");
+    assert.strictEqual(afterState.ayanamsha, "KP");
+    assert.notStrictEqual(afterState.ephemeris.ascendant.siderealLongitude, lagnaBefore, "Lagna must recalculate cleanly after edit");
+
+    afterState.resetToLiveTransit();
+    assert.strictEqual(useAstroStore.getState().activeProfileId, null, "Resetting to Live Transit must clear activeProfileId");
+  } finally {
+    await deleteChart(chartId1, ownerEmail).catch(() => {});
+    await deleteChart(chartId2, ownerEmail).catch(() => {});
+  }
+});

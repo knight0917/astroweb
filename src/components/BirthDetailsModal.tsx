@@ -114,7 +114,9 @@ export default function BirthDetailsModal({
         gender: finalGender,
         profileName: finalName,
       });
-      saveProfile(finalName, false, finalGender);
+      void saveProfile(finalName, false, finalGender).catch((saveErr) => {
+        console.warn("BirthDetailsModal background profile save note:", saveErr);
+      });
 
       onClose();
 

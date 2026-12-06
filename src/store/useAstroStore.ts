@@ -55,6 +55,7 @@ export interface BirthProfile {
   time?: string;
   location: GeoLocation;
   ayanamsha: AyanamshaType;
+  houseSystem?: HouseSystem;
   isDefault?: boolean;
   notes?: string;
   savedAt: number;
@@ -243,13 +244,31 @@ function getStoredMatchmaking(): MatchmakingStoreState {
   }
 }
 
+function formatProfileDobAndTime(
+  date: Date,
+  location: GeoLocation
+): { dob: string; time: string } {
+  const tzOffset = Number.isFinite(location.timezoneOffsetHours)
+    ? location.timezoneOffsetHours
+    : 0;
+  const localMs = date.getTime() + tzOffset * 3600 * 1000;
+  const localDate = new Date(localMs);
+  const dob = `${localDate.getUTCFullYear()}-${String(localDate.getUTCMonth() + 1).padStart(2, "0")}-${String(localDate.getUTCDate()).padStart(2, "0")}`;
+  const secNum = localDate.getUTCSeconds();
+  const time = secNum > 0
+    ? `${String(localDate.getUTCHours()).padStart(2, "0")}:${String(localDate.getUTCMinutes()).padStart(2, "0")}:${String(secNum).padStart(2, "0")}`
+    : `${String(localDate.getUTCHours()).padStart(2, "0")}:${String(localDate.getUTCMinutes()).padStart(2, "0")}`;
+  return { dob, time };
+}
+
 let saveActiveChartTimer: any = null;
 function saveActiveChartToStorage(
   date: Date,
   location: GeoLocation,
   ayanamsha: AyanamshaType,
   profileName?: string | null,
-  gender: "male" | "female" = "male"
+  gender: "male" | "female" = "male",
+  activeProfileId?: string | null
 ) {
   if (typeof window === "undefined") return;
   if (saveActiveChartTimer) clearTimeout(saveActiveChartTimer);
@@ -262,6 +281,7 @@ function saveActiveChartToStorage(
           location,
           ayanamsha,
           profileName: profileName || null,
+          activeProfileId: activeProfileId || null,
           gender,
         })
       );
@@ -290,6 +310,7 @@ interface AstroState {
   savedProfiles: BirthProfile[];
   cachedDobs: CachedDobEntry[];
   activeCachedDobId: string | null;
+  activeProfileId: string | null;
   activeProfileName: string | null;
   userEmail: string | null;
   isSyncingDb: boolean;
@@ -352,6 +373,19 @@ interface AstroState {
     gender?: "male" | "female",
     email?: string,
     notes?: string
+  ) => Promise<BirthProfile>;
+  updateProfile: (
+    profileId: string,
+    updates: {
+      name?: string;
+      dateIso?: string;
+      location?: GeoLocation;
+      gender?: "male" | "female";
+      ayanamsha?: AyanamshaType;
+      houseSystem?: HouseSystem;
+      isDefault?: boolean;
+      notes?: string;
+    }
   ) => Promise<BirthProfile>;
   loadProfile: (profile: BirthProfile) => void;
   deleteProfile: (profileId: string) => Promise<void>;
@@ -427,6 +461,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
   savedProfiles: [],
   cachedDobs: [],
   activeCachedDobId: null,
+  activeProfileId: null,
   activeProfileName: null,
   userEmail: null,
   isSyncingDb: false,
@@ -594,6 +629,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
             time: c.time,
             location: c.location,
             ayanamsha: (c.ayanamsha as AyanamshaType) || "Lahiri",
+            houseSystem: (c.houseSystem as HouseSystem) || "WholeSign",
             isDefault: Boolean(c.isDefault),
             notes: c.notes,
             savedAt: new Date(c.updatedAt || c.createdAt).getTime(),
@@ -612,6 +648,21 @@ export const useAstroStore = create<AstroState>((set, get) => ({
           const mergedList = Array.from(mergedMap.values()).sort((a, b) => b.savedAt - a.savedAt);
           saveProfilesToStorage(mergedList);
           set({ savedProfiles: mergedList, isSyncingDb: false });
+
+          // Keep activeProfileId synced if the currently loaded chart matches a synced DB profile
+          const curActiveId = get().activeProfileId;
+          const curActiveName = get().activeProfileName;
+          if (!curActiveId && curActiveName && !get().isLive) {
+            const matchedSynced = mergedList.find(
+              (p) =>
+                p.name === curActiveName &&
+                Math.floor(new Date(p.dateIso).getTime() / 1000) ===
+                  Math.floor(get().currentDate.getTime() / 1000)
+            );
+            if (matchedSynced) {
+              set({ activeProfileId: matchedSynced.id });
+            }
+          }
 
           // 15-Day Retention Tracking: Reset if charts present; record empty timestamp if 0
           if (mergedList.length > 0) {
@@ -653,9 +704,9 @@ export const useAstroStore = create<AstroState>((set, get) => ({
   },
 
   setDate: (date) => {
-    const { location, ayanamsha, houseSystem, nodeType, activeProfileName, gender, isPlaying, cachedDobs } = get();
+    const { location, ayanamsha, houseSystem, nodeType, activeProfileId, activeProfileName, gender, isPlaying, cachedDobs } = get();
     if (!isPlaying) {
-      saveActiveChartToStorage(date, location, ayanamsha, activeProfileName, gender);
+      saveActiveChartToStorage(date, location, ayanamsha, activeProfileName, gender, activeProfileId);
     }
     const matched = !isPlaying
       ? cachedDobs.find((e) => isCachedDobMatch(e, date, location, gender, false))
@@ -728,13 +779,14 @@ export const useAstroStore = create<AstroState>((set, get) => ({
     const effectiveProfileName =
       nextProfileName || (nextList[0]?.signature === entry?.signature ? nextList[0]?.profileName || null : null);
 
-    saveActiveChartToStorage(date, nextLoc, state.ayanamsha, effectiveProfileName, nextGender);
+    saveActiveChartToStorage(date, nextLoc, state.ayanamsha, effectiveProfileName, nextGender, null);
     set({
       isLive: false,
       isPlaying: false,
       currentDate: date,
       location: nextLoc,
       gender: nextGender,
+      activeProfileId: null,
       activeProfileName: effectiveProfileName,
       cachedDobs: nextList,
       activeCachedDobId: nextActiveCachedId,
@@ -749,13 +801,20 @@ export const useAstroStore = create<AstroState>((set, get) => ({
   loadCachedDob: (entry) => {
     const date = new Date(entry.dateIso);
     if (!Number.isFinite(date.getTime())) return;
-    const { houseSystem, nodeType } = get();
+    const { houseSystem, nodeType, savedProfiles } = get();
     const loc = entry.location;
     const aya = entry.ayanamsha || "Lahiri";
     const profGender = entry.gender || "male";
     const cleanProfileName = entry.profileName || null;
+    const matchedSavedProfile = cleanProfileName
+      ? savedProfiles.find(
+          (p) =>
+            p.name === cleanProfileName &&
+            Math.floor(new Date(p.dateIso).getTime() / 1000) === Math.floor(date.getTime() / 1000)
+        ) || null
+      : null;
 
-    saveActiveChartToStorage(date, loc, aya, cleanProfileName, profGender);
+    saveActiveChartToStorage(date, loc, aya, cleanProfileName, profGender, matchedSavedProfile?.id ?? null);
 
     set({
       isLive: false,
@@ -764,6 +823,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
       location: loc,
       ayanamsha: aya,
       gender: profGender,
+      activeProfileId: matchedSavedProfile?.id ?? null,
       activeProfileName: cleanProfileName,
       activeCachedDobId: entry.id,
       chartRotationHouse: 1,
@@ -800,6 +860,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
         isLive: true,
         isPlaying: false,
         currentDate: liveNow,
+        activeProfileId: null,
         activeProfileName: "🔴 Live Transit (Now)",
         activeCachedDobId: null,
         ephemeris: calculateVedicEphemeris(liveNow, location, ayanamsha, houseSystem, nodeType),
@@ -851,7 +912,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
   setLocation: (loc) => {
     const state = get();
     const refined = maybeRefineRecentCachedDob(state, { location: loc });
-    saveActiveChartToStorage(state.currentDate, loc, state.ayanamsha, state.activeProfileName, state.gender);
+    saveActiveChartToStorage(state.currentDate, loc, state.ayanamsha, state.activeProfileName, state.gender, state.activeProfileId);
     set({
       location: loc,
       cachedDobs: refined.cachedDobs,
@@ -861,8 +922,8 @@ export const useAstroStore = create<AstroState>((set, get) => ({
   },
 
   setAyanamsha: (ayanamsha) => {
-    const { currentDate, location, houseSystem, nodeType, activeProfileName, gender } = get();
-    saveActiveChartToStorage(currentDate, location, ayanamsha, activeProfileName, gender);
+    const { currentDate, location, houseSystem, nodeType, activeProfileId, activeProfileName, gender } = get();
+    saveActiveChartToStorage(currentDate, location, ayanamsha, activeProfileName, gender, activeProfileId);
     set({
       ayanamsha,
       ephemeris: calculateVedicEphemeris(currentDate, location, ayanamsha, houseSystem, nodeType),
@@ -888,7 +949,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
   setGender: (gender) => {
     const state = get();
     const refined = maybeRefineRecentCachedDob(state, { gender });
-    saveActiveChartToStorage(state.currentDate, state.location, state.ayanamsha, state.activeProfileName, gender);
+    saveActiveChartToStorage(state.currentDate, state.location, state.ayanamsha, state.activeProfileName, gender, state.activeProfileId);
     set({
       gender,
       cachedDobs: refined.cachedDobs,
@@ -964,15 +1025,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
     const effectiveEmail = email?.trim().toLowerCase() || userEmail;
 
     const id = "knd_" + Date.now() + "_" + Math.random().toString(36).substring(2, 6);
-
-    const tzOffset = location.timezoneOffsetHours || 0;
-    const localMs = currentDate.getTime() + tzOffset * 3600 * 1000;
-    const localDate = new Date(localMs);
-    const dob = `${localDate.getUTCFullYear()}-${String(localDate.getUTCMonth() + 1).padStart(2, "0")}-${String(localDate.getUTCDate()).padStart(2, "0")}`;
-    const secNum = localDate.getUTCSeconds();
-    const time = secNum > 0
-      ? `${String(localDate.getUTCHours()).padStart(2, "0")}:${String(localDate.getUTCMinutes()).padStart(2, "0")}:${String(secNum).padStart(2, "0")}`
-      : `${String(localDate.getUTCHours()).padStart(2, "0")}:${String(localDate.getUTCMinutes()).padStart(2, "0")}`;
+    const { dob, time } = formatProfileDobAndTime(currentDate, location);
 
     const newProfile: BirthProfile = {
       id,
@@ -983,6 +1036,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
       time,
       location: { ...location },
       ayanamsha,
+      houseSystem,
       gender: chosenGender,
       isDefault,
       notes,
@@ -995,10 +1049,11 @@ export const useAstroStore = create<AstroState>((set, get) => ({
 
     updatedList = [newProfile, ...updatedList];
     saveProfilesToStorage(updatedList);
-    saveActiveChartToStorage(currentDate, location, ayanamsha, cleanName, chosenGender);
+    saveActiveChartToStorage(currentDate, location, ayanamsha, cleanName, chosenGender, id);
 
     set({
       savedProfiles: updatedList,
+      activeProfileId: id,
       activeProfileName: cleanName,
       gender: chosenGender,
       userEmail: effectiveEmail || userEmail,
@@ -1015,31 +1070,217 @@ export const useAstroStore = create<AstroState>((set, get) => ({
       localStorage.setItem(STORAGE_USER_EMAIL_KEY, effectiveEmail);
       localStorage.removeItem(STORAGE_USER_EMAIL_EMPTY_SINCE_KEY);
 
-      // Async post to server-side DB with HMAC auth token
-      getOrFetchEmailToken(effectiveEmail).then((token) => {
-        const headers: Record<string, string> = { "Content-Type": "application/json" };
-        if (token) headers["x-chart-token"] = token;
+      const token = await getOrFetchEmailToken(effectiveEmail);
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["x-chart-token"] = token;
 
-        fetch("/api/charts", {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            id,
-            userEmail: effectiveEmail,
-            name: cleanName,
-            gender: chosenGender,
-            dateIso: currentDate.toISOString(),
-            location,
-            ayanamsha,
-            houseSystem,
-            isDefault,
-            notes,
-          }),
-        }).catch((e) => console.warn("Failed to persist chart to server DB:", e));
+      const res = await fetch("/api/charts", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          id,
+          userEmail: effectiveEmail,
+          name: cleanName,
+          gender: chosenGender,
+          dateIso: currentDate.toISOString(),
+          location,
+          ayanamsha,
+          houseSystem,
+          isDefault,
+          notes,
+        }),
       });
+
+      const resData = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        // Roll back local optimistic entry on server rejection (e.g. 409 duplicate or 401/500)
+        const rollbackList = get().savedProfiles.filter((p) => p.id !== id);
+        saveProfilesToStorage(rollbackList);
+        set({
+          savedProfiles: rollbackList,
+          activeProfileId: get().activeProfileId === id ? null : get().activeProfileId,
+        });
+        const err: any = new Error(
+          resData?.message || resData?.error || "Failed to save birth chart to cloud database."
+        );
+        if (resData?.alreadyExists) err.alreadyExists = true;
+        throw err;
+      }
+
+      if (resData?.chart) {
+        const syncedProfile: BirthProfile = {
+          ...newProfile,
+          id: resData.chart.id || id,
+          dob: resData.chart.dob || dob,
+          time: resData.chart.time || time,
+          dateIso: resData.chart.dateIso || newProfile.dateIso,
+          userEmail: resData.chart.userEmail || effectiveEmail,
+          isDefault: resData.chart.isDefault !== undefined ? Boolean(resData.chart.isDefault) : isDefault,
+          savedAt: Date.now(),
+        };
+        const syncedList = get().savedProfiles.map((p) => (p.id === id ? syncedProfile : p));
+        saveProfilesToStorage(syncedList);
+        set({ savedProfiles: syncedList });
+        return syncedProfile;
+      }
     }
 
     return newProfile;
+  },
+
+  updateProfile: async (profileId, updates) => {
+    const state = get();
+    const existing = state.savedProfiles.find((p) => p.id === profileId);
+    if (!existing) {
+      throw new Error("Saved chart not found.");
+    }
+
+    const nextName =
+      updates.name !== undefined
+        ? updates.name.trim() || existing.name
+        : existing.name;
+    const nextDateIso = updates.dateIso ?? existing.dateIso;
+    const nextDate = new Date(nextDateIso);
+    if (!Number.isFinite(nextDate.getTime())) {
+      throw new Error("Invalid birth date/time.");
+    }
+    const nextLocation: GeoLocation = updates.location
+      ? { ...updates.location }
+      : { ...existing.location };
+    const nextGender: "male" | "female" =
+      updates.gender === "female"
+        ? "female"
+        : updates.gender === "male"
+        ? "male"
+        : existing.gender || "male";
+    const nextAyanamsha: AyanamshaType = updates.ayanamsha || existing.ayanamsha || "Lahiri";
+    const nextHouseSystem: HouseSystem =
+      updates.houseSystem || existing.houseSystem || state.houseSystem || "WholeSign";
+    const nextIsDefault =
+      updates.isDefault !== undefined ? updates.isDefault : Boolean(existing.isDefault);
+    const nextNotes =
+      updates.notes !== undefined
+        ? updates.notes.trim() || undefined
+        : existing.notes;
+
+    const { dob, time } = formatProfileDobAndTime(nextDate, nextLocation);
+    const canonicalDateIso = nextDate.toISOString();
+    const effectiveEmail = existing.userEmail?.trim().toLowerCase() || state.userEmail?.trim().toLowerCase();
+
+    let serverChart: any = null;
+    if (effectiveEmail && typeof window !== "undefined") {
+      const token = await getOrFetchEmailToken(effectiveEmail);
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers["x-chart-token"] = token;
+
+      const payload = {
+        id: profileId,
+        userEmail: effectiveEmail,
+        name: nextName,
+        gender: nextGender,
+        dateIso: canonicalDateIso,
+        location: nextLocation,
+        ayanamsha: nextAyanamsha,
+        houseSystem: nextHouseSystem,
+        isDefault: nextIsDefault,
+        notes: nextNotes,
+      };
+
+      let res = await fetch("/api/charts", {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify(payload),
+      });
+
+      // If an older local-only chart was edited after linking an email vault, persist it to DB seamlessly
+      if (res.status === 404 && !existing.userEmail) {
+        res = await fetch("/api/charts", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ ...payload, forceOverwrite: true }),
+        });
+      }
+
+      const resData = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(resData?.error || resData?.message || "Failed to update saved chart in database.");
+      }
+      serverChart = resData?.chart || null;
+    }
+
+    const updatedProfile: BirthProfile = {
+      ...existing,
+      id: profileId,
+      userEmail: serverChart?.userEmail || effectiveEmail || existing.userEmail,
+      name: serverChart?.name || nextName,
+      gender: serverChart?.gender || nextGender,
+      dateIso: serverChart?.dateIso || canonicalDateIso,
+      dob: serverChart?.dob || dob,
+      time: serverChart?.time || time,
+      location: serverChart?.location || nextLocation,
+      ayanamsha: (serverChart?.ayanamsha as AyanamshaType) || nextAyanamsha,
+      houseSystem: (serverChart?.houseSystem as HouseSystem) || nextHouseSystem,
+      isDefault:
+        serverChart?.isDefault !== undefined ? Boolean(serverChart.isDefault) : nextIsDefault,
+      notes: serverChart?.notes !== undefined ? serverChart.notes : nextNotes,
+      savedAt: Date.now(),
+    };
+
+    const nextProfiles = state.savedProfiles.map((p) => {
+      if (p.id === profileId) return updatedProfile;
+      return updatedProfile.isDefault ? { ...p, isDefault: false } : p;
+    });
+    saveProfilesToStorage(nextProfiles);
+
+    const isEditingCurrentlyOpen =
+      state.activeProfileId === profileId ||
+      (!state.activeProfileId && state.activeProfileName === existing.name && !state.isLive);
+
+    if (isEditingCurrentlyOpen) {
+      const updatedDateObj = new Date(updatedProfile.dateIso);
+      saveActiveChartToStorage(
+        updatedDateObj,
+        updatedProfile.location,
+        updatedProfile.ayanamsha,
+        updatedProfile.name,
+        updatedProfile.gender || "male",
+        updatedProfile.id
+      );
+
+      set({
+        savedProfiles: nextProfiles,
+        isLive: false,
+        isPlaying: false,
+        currentDate: updatedDateObj,
+        location: updatedProfile.location,
+        ayanamsha: updatedProfile.ayanamsha,
+        houseSystem: updatedProfile.houseSystem || state.houseSystem,
+        gender: updatedProfile.gender || "male",
+        activeProfileId: updatedProfile.id,
+        activeProfileName: updatedProfile.name,
+        chartRotationHouse: 1,
+        chartReferenceLagna: null,
+        ephemeris: calculateVedicEphemeris(
+          updatedDateObj,
+          updatedProfile.location,
+          updatedProfile.ayanamsha,
+          updatedProfile.houseSystem || state.houseSystem,
+          state.nodeType
+        ),
+      });
+      get().recordCachedDob({
+        date: updatedDateObj,
+        location: updatedProfile.location,
+        ayanamsha: updatedProfile.ayanamsha,
+        gender: updatedProfile.gender || "male",
+        profileName: updatedProfile.name,
+      });
+      syncGlobalLiveInterval(get, set);
+    } else {
+      set({ savedProfiles: nextProfiles });
+    }
+
+    return updatedProfile;
   },
 
   loadProfile: (profile) => {
@@ -1047,9 +1288,10 @@ export const useAstroStore = create<AstroState>((set, get) => ({
     const date = new Date(profile.dateIso);
     const loc = profile.location;
     const aya = profile.ayanamsha || "Lahiri";
+    const nextHouseSys = profile.houseSystem || houseSystem;
     const profGender = profile.gender || "male";
 
-    saveActiveChartToStorage(date, loc, aya, profile.name, profGender);
+    saveActiveChartToStorage(date, loc, aya, profile.name, profGender, profile.id);
     const matchedCached = cachedDobs.find((e) => isCachedDobMatch(e, date, loc, profGender, false));
 
     set({
@@ -1057,22 +1299,27 @@ export const useAstroStore = create<AstroState>((set, get) => ({
       currentDate: date,
       location: loc,
       ayanamsha: aya,
+      houseSystem: nextHouseSys,
+      activeProfileId: profile.id,
       activeProfileName: profile.name,
       activeCachedDobId: matchedCached?.id ?? null,
       gender: profGender,
       chartRotationHouse: 1,
       chartReferenceLagna: null,
-      ephemeris: calculateVedicEphemeris(date, loc, aya, houseSystem, nodeType),
+      ephemeris: calculateVedicEphemeris(date, loc, aya, nextHouseSys, nodeType),
     });
     syncGlobalLiveInterval(get, set);
   },
 
   deleteProfile: async (profileId) => {
-    const { savedProfiles, userEmail } = get();
+    const { savedProfiles, userEmail, activeProfileId } = get();
     const target = savedProfiles.find((p) => p.id === profileId);
     const updatedList = savedProfiles.filter((p) => p.id !== profileId);
     saveProfilesToStorage(updatedList);
-    set({ savedProfiles: updatedList });
+    set({
+      savedProfiles: updatedList,
+      activeProfileId: activeProfileId === profileId ? null : activeProfileId,
+    });
 
     const effectiveEmail = target?.userEmail || userEmail;
     if (effectiveEmail && typeof window !== "undefined") {
@@ -1097,6 +1344,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
       isPlaying: false,
       currentDate: liveNow,
       location: targetLoc,
+      activeProfileId: null,
       activeProfileName: "🔴 Live Transit (Now)",
       activeCachedDobId: null,
       chartRotationHouse: 1,
@@ -1119,6 +1367,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
       let targetDate: Date = defaultDate;
       let targetLoc: GeoLocation = defaultLocation;
       let targetAya: AyanamshaType = defaultAyanamsha;
+      let targetProfileId: string | null = null;
       let targetProfileName: string | null = null;
       let targetGender: "male" | "female" = "male";
 
@@ -1128,6 +1377,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
         if (parsed.location) targetLoc = parsed.location;
         if (parsed.ayanamsha) targetAya = parsed.ayanamsha;
         if (parsed.profileName) targetProfileName = parsed.profileName;
+        if (parsed.activeProfileId) targetProfileId = parsed.activeProfileId;
         if (parsed.gender) targetGender = parsed.gender;
       } else {
         const defaultProf = profiles.find((p) => p.isDefault) || profiles[0];
@@ -1135,6 +1385,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
           targetDate = new Date(defaultProf.dateIso);
           targetLoc = defaultProf.location;
           targetAya = defaultProf.ayanamsha || "Lahiri";
+          targetProfileId = defaultProf.id;
           targetProfileName = defaultProf.name;
           if (defaultProf.gender) targetGender = defaultProf.gender;
         } else {
@@ -1146,6 +1397,16 @@ export const useAstroStore = create<AstroState>((set, get) => ({
       }
 
       const isTargetLive = targetProfileName === "🔴 Live Transit (Now)";
+      if (!isTargetLive && !targetProfileId && targetProfileName) {
+        const matchedSaved = profiles.find(
+          (p) =>
+            p.name === targetProfileName &&
+            Math.floor(new Date(p.dateIso).getTime() / 1000) ===
+              Math.floor(targetDate.getTime() / 1000)
+        );
+        if (matchedSaved) targetProfileId = matchedSaved.id;
+      }
+      if (isTargetLive) targetProfileId = null;
 
       // On first upgrade for a user who already had an active non-live DOB, seed recent DOB history
       if (rawRecentDobs === null && rawActive && !isTargetLive) {
@@ -1175,6 +1436,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
         currentDate: targetDate,
         location: targetLoc,
         ayanamsha: targetAya,
+        activeProfileId: targetProfileId,
         activeProfileName: targetProfileName,
         gender: targetGender,
         userEmail: storedEmail || null,

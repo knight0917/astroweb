@@ -2,13 +2,14 @@
 
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { useAstroStore } from "../store/useAstroStore";
+import { BirthProfile, useAstroStore } from "../store/useAstroStore";
 import { GeoLocation } from "../engine/types";
 import { POPULAR_CITIES } from "../engine/constants";
 import { PlaceAutocompleteInput } from "./PlaceAutocompleteInput";
 
 import { isCachedDobMatch } from "../lib/dobCache";
 import { CachedDobChips } from "./CachedDobChips";
+import EditChartModal from "./EditChartModal";
 
 export default function TimeTravelSlider() {
   const {
@@ -24,6 +25,7 @@ export default function TimeTravelSlider() {
     togglePlay,
     setPlaySpeed,
     savedProfiles,
+    activeProfileId,
     activeProfileName,
     saveProfile,
     loadProfile,
@@ -49,12 +51,14 @@ export default function TimeTravelSlider() {
   const [showCoordinatesDropdown, setShowCoordinatesDropdown] = useState(false);
   const [showProfilesDropdown, setShowProfilesDropdown] = useState(false);
   const [showSaveModal, setShowSaveModal] = useState(false);
+  const [editingProfile, setEditingProfile] = useState<BirthProfile | null>(null);
   const [newProfileName, setNewProfileName] = useState("");
   const [saveEmail, setSaveEmail] = useState("");
   const [saveGender, setSaveGender] = useState<"male" | "female">("male");
   const [syncEmailInput, setSyncEmailInput] = useState("");
   const [isSavingChart, setIsSavingChart] = useState(false);
   const [syncConflictMsg, setSyncConflictMsg] = useState<string | null>(null);
+  const [saveErrorMsg, setSaveErrorMsg] = useState<string | null>(null);
   const [, setSaveSuccessMsg] = useState<string | null>(null);
   const [syncStatusMsg, setSyncStatusMsg] = useState<string | null>(null);
   const [saveToast, setSaveToast] = useState("");
@@ -312,6 +316,14 @@ export default function TimeTravelSlider() {
     [cachedDobs, currentDate, location, gender, isLive]
   );
 
+  const activeSavedProfile = useMemo(
+    () =>
+      !isLive && activeProfileId
+        ? savedProfiles.find((p) => p.id === activeProfileId) || null
+        : null,
+    [isLive, activeProfileId, savedProfiles]
+  );
+
   // Continuous animation loop when playing
   useEffect(() => {
     if (!isPlaying) {
@@ -410,6 +422,18 @@ export default function TimeTravelSlider() {
             </svg>
             <span className="font-bold hidden xs:inline sm:inline">Save Chart</span>
           </button>
+
+          {/* 3.2 Direct "Edit Chart" Button when a Saved Chart is Opened */}
+          {activeSavedProfile && (
+            <button
+              onClick={() => setEditingProfile(activeSavedProfile)}
+              className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 text-emerald-300 font-bold text-xs shadow-sm transition-all cursor-pointer flex-shrink-0"
+              title={`Edit Saved Chart "${activeSavedProfile.name}"`}
+            >
+              <span>✏️</span>
+              <span className="font-bold hidden xs:inline sm:inline">Edit Chart</span>
+            </button>
+          )}
 
           {/* 3.5 Gender Selector Button (Male ♂ / Female ♀) */}
           <button
@@ -1189,6 +1213,7 @@ export default function TimeTravelSlider() {
                 setIsSavingChart(true);
                 setSaveSuccessMsg(null);
                 setSyncConflictMsg(null);
+                setSaveErrorMsg(null);
                 try {
                   const saved = await saveProfile(
                     newProfileName || "My Birth Chart",
@@ -1205,11 +1230,10 @@ export default function TimeTravelSlider() {
                   setNewProfileName("");
                 } catch (err: any) {
                   console.warn("Save error:", err);
-                  if (err.alreadyExists) {
+                  if (err?.alreadyExists) {
                     setSyncConflictMsg(err.message || "This chart data is already available under this email. Please sync to restore it.");
                   } else {
-                    setSaveToast(err.message || "Could not save chart.");
-                    setTimeout(() => setSaveToast(""), 4000);
+                    setSaveErrorMsg(err?.message || "Could not save chart to database.");
                   }
                 } finally {
                   setIsSavingChart(false);
@@ -1305,6 +1329,13 @@ export default function TimeTravelSlider() {
                   <span className="text-amber-300 font-bold">{location.cityName}, {location.country || "India"}</span>
                 </div>
               </div>
+
+              {/* Inline Save Error Alert */}
+              {saveErrorMsg && (
+                <div className="p-3 rounded-xl bg-rose-950/80 border border-rose-700 text-rose-200 text-xs font-medium">
+                  ⚠️ {saveErrorMsg}
+                </div>
+              )}
 
               {/* Duplicate Detection Sync Banner */}
               {syncConflictMsg && (
@@ -1576,7 +1607,9 @@ export default function TimeTravelSlider() {
                 ) : (
                   savedProfiles.map((p) => {
                     const pDate = new Date(p.dateIso);
-                    const isCurrent = activeProfileName === p.name;
+                    const isCurrent =
+                      !isLive &&
+                      (activeProfileId ? activeProfileId === p.id : activeProfileName === p.name);
                     return (
                       <div
                         key={p.id}
@@ -1591,10 +1624,10 @@ export default function TimeTravelSlider() {
                             loadProfile(p);
                             setShowProfilesDropdown(false);
                           }}
-                          className="flex-1 cursor-pointer"
+                          className="flex-1 cursor-pointer min-w-0"
                         >
-                          <div className="font-black text-sm text-slate-100 flex items-center gap-2">
-                            <span>{p.name}</span>
+                          <div className="font-black text-sm text-slate-100 flex items-center gap-2 flex-wrap">
+                            <span className="truncate">{p.name}</span>
                             <span className="text-xs text-slate-400">
                               {p.gender === "female" ? "♀" : "♂"}
                             </span>
@@ -1622,17 +1655,33 @@ export default function TimeTravelSlider() {
                               📍 {p.location.cityName} ({p.location.country || "India"})
                             </span>
                           </div>
+                          {p.notes && (
+                            <p className="text-[10.5px] text-slate-400 mt-1 truncate italic">
+                              📝 {p.notes}
+                            </p>
+                          )}
                         </div>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-shrink-0">
                           <button
                             onClick={() => {
                               loadProfile(p);
                               setShowProfilesDropdown(false);
                             }}
-                            className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition-all shadow cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition-all shadow cursor-pointer"
                           >
                             Load
+                          </button>
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditingProfile(p);
+                              setShowProfilesDropdown(false);
+                            }}
+                            className="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-emerald-500/20 border border-slate-700 hover:border-emerald-400/50 text-emerald-300 font-bold text-xs transition-all cursor-pointer"
+                            title={`Edit ${p.name}`}
+                          >
+                            ✏️ Edit
                           </button>
                           <button
                             onClick={async (e) => {
@@ -1666,6 +1715,24 @@ export default function TimeTravelSlider() {
               </button>
             </div>
           </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Edit Saved Chart Modal */}
+      <EditChartModal
+        profile={editingProfile}
+        onClose={() => setEditingProfile(null)}
+        onSuccess={(updated) => {
+          setSaveToast(`✓ Updated '${updated.name}' (${updated.dob} ${updated.time}) cleanly!`);
+          setTimeout(() => setSaveToast(""), 4500);
+        }}
+      />
+
+      {/* Global Toast Notification Banner for Save/Edit actions */}
+      {mounted && saveToast && createPortal(
+        <div className="fixed bottom-20 md:bottom-6 left-4 z-[9999999] max-w-sm px-4 py-2.5 rounded-2xl bg-emerald-950/95 border border-emerald-500/60 text-emerald-200 text-xs font-bold shadow-2xl animate-in fade-in slide-in-from-bottom-2">
+          {saveToast}
         </div>,
         document.body
       )}

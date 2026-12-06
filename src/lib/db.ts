@@ -219,6 +219,39 @@ export async function findExistingChartByEmailAndData(
   return null;
 }
 
+function normalizeStoredRecordFields(
+  chart: Omit<StoredBirthChart, "createdAt" | "updatedAt"> & { id: string },
+  createdAt: string,
+  updatedAt: string
+): StoredBirthChart {
+  const normEmail = normalizeEmail(chart.userEmail);
+  const safeTzOffset = resolveSafeTimezoneOffset(chart.location.timezoneOffsetHours, 5.5);
+
+  return {
+    ...chart,
+    userEmail: normEmail,
+    dateIso: normalizeDateIsoString(chart.dateIso),
+    location: {
+      ...chart.location,
+      timezoneOffsetHours: safeTzOffset,
+    },
+    createdAt,
+    updatedAt,
+  };
+}
+
+function clearOtherDefaultChartsLocal(
+  charts: StoredBirthChart[],
+  normEmail: string,
+  keepId: string
+): void {
+  for (let i = 0; i < charts.length; i++) {
+    if (normalizeEmail(charts[i].userEmail) === normEmail && charts[i].id !== keepId && charts[i].isDefault) {
+      charts[i] = { ...charts[i], isDefault: false };
+    }
+  }
+}
+
 /**
  * Save or update a birth chart in Neon and local cache
  */
@@ -234,20 +267,9 @@ export async function saveChart(
 
   const id = chart.id || `knd_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
 
-  const safeTzOffset = resolveSafeTimezoneOffset(chart.location.timezoneOffsetHours, 5.5);
-
-  const record: StoredBirthChart = {
-    ...chart,
-    id,
-    userEmail: normEmail,
-    dateIso: normalizeDateIsoString(chart.dateIso),
-    location: {
-      ...chart.location,
-      timezoneOffsetHours: safeTzOffset,
-    },
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
+  const record = normalizeStoredRecordFields({ ...chart, id }, nowIso, nowIso);
+  const safeTzOffset = record.location.timezoneOffsetHours;
+  let cloudCreatedAt: string | null = null;
 
   // 1. Save to Neon Serverless Postgres (strictly enforce tenant ownership on conflict)
   if (sql) {
@@ -280,10 +302,20 @@ export async function saveChart(
           notes = EXCLUDED.notes,
           updated_at = EXCLUDED.updated_at
         WHERE birth_charts.user_email = EXCLUDED.user_email
-        RETURNING id;
+        RETURNING id, created_at;
       `;
       if (Array.isArray(upserted) && upserted.length === 0) {
         throw new Error("Forbidden: chart ID ownership mismatch.");
+      }
+      if (Array.isArray(upserted) && upserted[0]?.created_at) {
+        cloudCreatedAt = normalizeDateIsoString(upserted[0].created_at) || null;
+      }
+      if (record.isDefault) {
+        await sql`
+          UPDATE birth_charts
+          SET is_default = false
+          WHERE user_email = ${normEmail} AND id <> ${record.id};
+        `;
       }
     } catch (err) {
       if (err instanceof Error && err.message.includes("ownership")) {
@@ -301,9 +333,14 @@ export async function saveChart(
       if (normalizeEmail(all[existingIdx].userEmail) !== normEmail) {
         throw new Error("Forbidden: chart ID ownership mismatch.");
       }
+      record.createdAt = all[existingIdx].createdAt || cloudCreatedAt || nowIso;
       all[existingIdx] = record;
     } else {
+      if (cloudCreatedAt) record.createdAt = cloudCreatedAt;
       all.push(record);
+    }
+    if (record.isDefault) {
+      clearOtherDefaultChartsLocal(all, normEmail, record.id);
     }
     writeAllChartsLocal(all);
   } catch (err) {
@@ -313,6 +350,107 @@ export async function saveChart(
   }
 
   return record;
+}
+
+/**
+ * Update an existing birth chart belonging to `userEmail` in Neon and local cache.
+ * Preserves original `createdAt`, clears sibling `isDefault` flags when promoted, and returns null if not found.
+ */
+export async function updateChart(
+  chart: Omit<StoredBirthChart, "createdAt" | "updatedAt">
+): Promise<StoredBirthChart | null> {
+  const id = typeof chart.id === "string" ? chart.id.trim() : "";
+  const normEmail = normalizeEmail(chart.userEmail || "");
+  if (!id || !normEmail) {
+    throw new Error("Valid chart id and userEmail are required to update a chart.");
+  }
+
+  const nowIso = new Date().toISOString();
+  const baseRecord = normalizeStoredRecordFields({ ...chart, id }, nowIso, nowIso);
+  const safeTzOffset = baseRecord.location.timezoneOffsetHours;
+  let updatedInCloud = false;
+  let cloudCreatedAt: string | null = null;
+
+  // 1. Update in Neon Serverless Postgres (strictly enforce tenant ownership)
+  if (sql) {
+    try {
+      const updatedRows = await sql`
+        UPDATE birth_charts
+        SET
+          name = ${baseRecord.name},
+          gender = ${baseRecord.gender},
+          date_iso = ${baseRecord.dateIso},
+          dob = ${baseRecord.dob},
+          time = ${baseRecord.time},
+          city_name = ${baseRecord.location.cityName},
+          country = ${baseRecord.location.country},
+          latitude = ${baseRecord.location.latitude},
+          longitude = ${baseRecord.location.longitude},
+          elevation = ${baseRecord.location.elevation || 0},
+          timezone_offset_hours = ${safeTzOffset},
+          ayanamsha = ${baseRecord.ayanamsha || "Lahiri"},
+          house_system = ${baseRecord.houseSystem || "WholeSign"},
+          is_default = ${Boolean(baseRecord.isDefault)},
+          notes = ${baseRecord.notes || null},
+          updated_at = ${nowIso}
+        WHERE id = ${id} AND user_email = ${normEmail}
+        RETURNING created_at;
+      `;
+
+      if (Array.isArray(updatedRows) && updatedRows.length > 0) {
+        updatedInCloud = true;
+        cloudCreatedAt = normalizeDateIsoString(updatedRows[0].created_at) || null;
+        if (baseRecord.isDefault) {
+          await sql`
+            UPDATE birth_charts
+            SET is_default = false
+            WHERE user_email = ${normEmail} AND id <> ${id};
+          `;
+        }
+      }
+    } catch (err) {
+      console.warn("Neon update fallback:", err);
+    }
+  }
+
+  // 2. Update local cache / JSON fallback cleanly
+  const all = readAllChartsLocal();
+  const existingIdx = all.findIndex((c) => c.id === id);
+
+  if (existingIdx !== -1) {
+    if (normalizeEmail(all[existingIdx].userEmail) !== normEmail) {
+      throw new Error("Forbidden: chart ID ownership mismatch.");
+    }
+    const finalRecord: StoredBirthChart = {
+      ...baseRecord,
+      createdAt: all[existingIdx].createdAt || cloudCreatedAt || nowIso,
+      updatedAt: nowIso,
+    };
+    all[existingIdx] = finalRecord;
+    if (finalRecord.isDefault) {
+      clearOtherDefaultChartsLocal(all, normEmail, id);
+    }
+    writeAllChartsLocal(all);
+    return finalRecord;
+  }
+
+  if (updatedInCloud) {
+    const finalRecord: StoredBirthChart = {
+      ...baseRecord,
+      createdAt: cloudCreatedAt || nowIso,
+      updatedAt: nowIso,
+    };
+    if (!IS_VERCEL) {
+      all.push(finalRecord);
+      if (finalRecord.isDefault) {
+        clearOtherDefaultChartsLocal(all, normEmail, id);
+      }
+      writeAllChartsLocal(all);
+    }
+    return finalRecord;
+  }
+
+  return null;
 }
 
 /**

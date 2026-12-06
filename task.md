@@ -2123,4 +2123,32 @@
   - [x] Re-run `npx tsc --noEmit`, `npm run eval:chat`, `npm test`, and `npm run build` with 0 errors.
 
 
+---
+
+# Phase 76: Editable Saved Birth Charts (DB Update API, Active Profile Tracking & Edit Chart Modal)
+
+## Status: Complete & Verified (168/168 Tests Passing, 0 TS Errors, Production Build & Live DB E2E Passing)
+- **Trigger Keywords**: `audit-code-review`, `systematic-debugging`, `astrological-calculation`, `edit-saved-chart`, `charts-patch-api`, `active-profile-tracking`, `seconds-precision`, `idor-ownership-guard`
+- **Single Source of Truth**: Allow any chart saved to Neon Postgres / local DB to be edited after reopening it — both from a toolbar **Edit Chart** button while loaded and from an **Edit** button on every entry inside **Saved Birth Charts**.
+
+## Phases & Milestones
+
+- [x] **Phase 76.1: DB Update Persistence & Ownership Guard (`src/lib/db.ts` & `src/app/api/charts/route.ts`)**
+  - [x] Implement `updateChart` in `src/lib/db.ts` updating Neon `birth_charts` (`WHERE id = ... AND user_email = ...`) and `data/charts_db.json`, preserving `createdAt` and enforcing single `isDefault` per email.
+  - [x] Add rate-limited, HMAC-authenticated `PATCH /api/charts` endpoint in `src/app/api/charts/route.ts` with `:SS` seconds derivation and input validation (`200`, `400`, `401`, `404`, `429`, `500`).
+
+- [x] **Phase 76.2: Store `activeProfileId` Tracking & `updateProfile` Action (`src/store/useAstroStore.ts`)**
+  - [x] Track `activeProfileId` (persisted in `STORAGE_ACTIVE_KEY`) across `loadProfile`, `saveProfile`, `updateProfile`, `syncChartsWithDb`, `resetToLiveTransit`, and `initFromStorage`.
+  - [x] Implement `updateProfile(profileId, updates)` updating local `savedProfiles`, calling `PATCH /api/charts` when cloud-linked, updating DOB cache, and immediately recomputing active ephemeris/charts if currently loaded; harden `saveProfile` error propagation (`BirthDetailsModal.tsx` & `TimeTravelSlider.tsx`).
+
+- [x] **Phase 76.3: `EditChartModal` Component & Toolbar / Saved List Integration (`src/components/EditChartModal.tsx`, `src/components/TimeTravelSlider.tsx`, `src/components/VerticalTimeTravel.tsx`)**
+  - [x] Build `EditChartModal.tsx` supporting Name, DOB, Time (`step="1"` with `:SS` seconds), Place (`PlaceAutocompleteInput` + manual coordinates/timezone), Gender, Ayanamsha, Default toggle, Notes, and "Use Toolbar Values" helper.
+  - [x] Surface **`✏️ Edit Chart`** on the active toolbars whenever `activeProfileId` is set and **`✏️ Edit`** on each card in the **Saved Birth Charts** modal.
+
+- [x] **Phase 76.4: Automated Unit Tests, Build Gates & Live Verification (`tests/engine.test.mjs`)**
+  - [x] Add Phase 76 DB & store update tests (seconds preservation, `createdAt` stability, `isDefault` exclusivity, IDOR email isolation).
+  - [x] Verify `npx tsc --noEmit`, `npm test` (`168/168`), `npm run build`, and live E2E browser flow (`POST`, `PATCH`, `GET`, `DELETE` `/api/charts`).
+
+
+
 

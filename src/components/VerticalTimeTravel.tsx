@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import { useAstroStore } from "../store/useAstroStore";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { BirthProfile, useAstroStore } from "../store/useAstroStore";
 import { POPULAR_CITIES } from "../engine/constants";
 import { GeoLocation } from "../engine/types";
 import { PlaceAutocompleteInput } from "./PlaceAutocompleteInput";
 import { CachedDobChips } from "./CachedDobChips";
+import EditChartModal from "./EditChartModal";
 
 export default function VerticalTimeTravel() {
   const {
@@ -15,6 +16,8 @@ export default function VerticalTimeTravel() {
     playSpeed,
     location,
     cachedDobs,
+    savedProfiles,
+    activeProfileId,
     setDate,
     applyDobDateTime,
     setIsLive,
@@ -30,6 +33,15 @@ export default function VerticalTimeTravel() {
   const [timeMode, setTimeMode] = useState<"local" | "utc">("local");
   const [isEditingTime, setIsEditingTime] = useState(false);
   const [showCustomPlace, setShowCustomPlace] = useState(false);
+  const [editingProfile, setEditingProfile] = useState<BirthProfile | null>(null);
+
+  const activeSavedProfile = useMemo(
+    () =>
+      !isLive && activeProfileId
+        ? savedProfiles.find((p) => p.id === activeProfileId) || null
+        : null,
+    [isLive, activeProfileId, savedProfiles]
+  );
 
   // Time States
   const tzOffsetMs = location.timezoneOffsetHours * 3600 * 1000;
@@ -484,6 +496,18 @@ export default function VerticalTimeTravel() {
                 </button>
               </div>
 
+              {activeSavedProfile && (
+                <button
+                  type="button"
+                  onClick={() => setEditingProfile(activeSavedProfile)}
+                  className="w-full py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 text-emerald-300 font-bold text-[10px] flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                  title={`Edit Saved Chart "${activeSavedProfile.name}"`}
+                >
+                  <span>✏️</span>
+                  <span>Edit Saved Chart ({activeSavedProfile.name})</span>
+                </button>
+              )}
+
               {cachedDobs.length > 0 && (
                 <div className="pt-2 mt-1 border-t border-slate-800/80 space-y-1.5">
                   <span className="text-[8.5px] font-extrabold text-amber-400 uppercase tracking-wider block">
@@ -593,6 +617,11 @@ export default function VerticalTimeTravel() {
           </div>
         </div>
       )}
+
+      <EditChartModal
+        profile={editingProfile}
+        onClose={() => setEditingProfile(null)}
+      />
     </div>
   );
 }
