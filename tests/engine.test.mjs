@@ -10373,6 +10373,127 @@ test("Phase 76: Editable Saved Birth Charts (DB updateChart, IDOR Ownership Guar
 
     afterState.resetToLiveTransit();
     assert.strictEqual(useAstroStore.getState().activeProfileId, null, "Resetting to Live Transit must clear activeProfileId");
+
+    // 6. Verify isHmacSecretConfigured & stale-token 401 auto-refresh + 503 config diagnostic
+    const { isHmacSecretConfigured } = await import("../src/lib/emailToken.ts");
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevHmac = process.env.EMAIL_HMAC_SECRET;
+    try {
+      process.env.NODE_ENV = "production";
+      delete process.env.EMAIL_HMAC_SECRET;
+      assert.strictEqual(isHmacSecretConfigured(), false, "Production without EMAIL_HMAC_SECRET must report unconfigured");
+      process.env.EMAIL_HMAC_SECRET = "test_secret_1234567890abcdef";
+      assert.strictEqual(isHmacSecretConfigured(), true, "Production with EMAIL_HMAC_SECRET must report configured");
+    } finally {
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevHmac === undefined) delete process.env.EMAIL_HMAC_SECRET;
+      else process.env.EMAIL_HMAC_SECRET = prevHmac;
+    }
+
+    const origWindow = globalThis.window;
+    const origLocalStorage = globalThis.localStorage;
+    const origFetch = globalThis.fetch;
+    try {
+      const mockStorageMap = new Map();
+      mockStorageMap.set("vedic_chart_token_knight@example.com", "stale_dev_token");
+      globalThis.localStorage = {
+        getItem: (k) => mockStorageMap.get(k) ?? null,
+        setItem: (k, v) => { mockStorageMap.set(k, String(v)); },
+        removeItem: (k) => { mockStorageMap.delete(k); },
+        key: (i) => Array.from(mockStorageMap.keys())[i] ?? null,
+        get length() { return mockStorageMap.size; },
+        clear: () => { mockStorageMap.clear(); },
+      };
+      globalThis.window = globalThis;
+
+      let patchCalls = 0;
+      let tokenCalls = 0;
+      globalThis.fetch = async (url, init) => {
+        if (String(url) === "/api/auth/email-token") {
+          tokenCalls++;
+          return new Response(JSON.stringify({ token: "fresh_prod_token", email: "knight@example.com" }), { status: 200 });
+        }
+        if (String(url) === "/api/charts" && init?.method === "PATCH") {
+          patchCalls++;
+          const hdrs = init?.headers || {};
+          const sentToken = hdrs["x-chart-token"] || (hdrs instanceof Headers ? hdrs.get("x-chart-token") : undefined);
+          if (sentToken === "stale_dev_token") {
+            return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
+          }
+          assert.strictEqual(sentToken, "fresh_prod_token", "Retry must send newly refreshed token");
+          return new Response(
+            JSON.stringify({
+              success: true,
+              chart: {
+                id: "cloud_p76",
+                userEmail: "knight@example.com",
+                name: "Cloud Retry Passed",
+                gender: "male",
+                dateIso: "1999-09-17T12:59:25.000Z",
+                dob: "1999-09-17",
+                time: "18:29:25",
+                location: varanasi,
+                ayanamsha: "Lahiri",
+                houseSystem: "WholeSign",
+                isDefault: true,
+              },
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response("{}", { status: 404 });
+      };
+
+      useAstroStore.setState({
+        userEmail: "knight@example.com",
+        savedProfiles: [
+          {
+            id: "cloud_p76",
+            userEmail: "knight@example.com",
+            name: "knight",
+            gender: "male",
+            dateIso: "1999-09-17T12:59:25.000Z",
+            dob: "1999-09-17",
+            time: "18:29:25",
+            location: varanasi,
+            ayanamsha: "Lahiri",
+            houseSystem: "WholeSign",
+            isDefault: true,
+            savedAt: Date.now(),
+          },
+        ],
+      });
+
+      const refreshed = await useAstroStore.getState().updateProfile("cloud_p76", { name: "Cloud Retry Passed" });
+      assert.strictEqual(refreshed.name, "Cloud Retry Passed");
+      assert.strictEqual(patchCalls, 2, "Must retry PATCH once after clearing stale 401 token");
+      assert.strictEqual(tokenCalls, 1, "Must fetch fresh token once on 401 retry");
+      assert.strictEqual(mockStorageMap.get("vedic_chart_token_knight@example.com"), "fresh_prod_token");
+
+      // Verify 503 config error surfaces clearly when server lacks EMAIL_HMAC_SECRET
+      mockStorageMap.clear();
+      globalThis.fetch = async (url) => {
+        if (String(url) === "/api/auth/email-token") {
+          return new Response(
+            JSON.stringify({
+              error: "AUTH_SECRET_NOT_CONFIGURED",
+              message: "Server chart authentication secret (EMAIL_HMAC_SECRET) is not configured in deployment environment variables.",
+            }),
+            { status: 503 }
+          );
+        }
+        return new Response("{}", { status: 500 });
+      };
+      await assert.rejects(
+        () => useAstroStore.getState().updateProfile("cloud_p76", { name: "Should Surface 503" }),
+        /EMAIL_HMAC_SECRET/
+      );
+    } finally {
+      globalThis.window = origWindow;
+      globalThis.localStorage = origLocalStorage;
+      globalThis.fetch = origFetch;
+    }
   } finally {
     await deleteChart(chartId1, ownerEmail).catch(() => {});
     await deleteChart(chartId2, ownerEmail).catch(() => {});

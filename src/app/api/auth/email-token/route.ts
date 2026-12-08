@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { signEmailToken } from "@/lib/emailToken";
+import { signEmailToken, isHmacSecretConfigured } from "@/lib/emailToken";
 import { normalizeEmail } from "@/lib/db";
 import { checkRateLimit, extractClientIp } from "@/lib/rateLimiter";
 
@@ -43,6 +43,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (!isHmacSecretConfigured()) {
+      return NextResponse.json(
+        {
+          error: "AUTH_SECRET_NOT_CONFIGURED",
+          message:
+            "Server chart authentication secret (EMAIL_HMAC_SECRET) is not configured in deployment environment variables.",
+        },
+        { status: 503 }
+      );
+    }
+
     const normEmail = normalizeEmail(email);
     const token = signEmailToken(normEmail, 30); // 30-day token
 
@@ -52,6 +63,16 @@ export async function POST(req: NextRequest) {
       expiresInDays: 30,
     });
   } catch (err: unknown) {
+    if (err instanceof Error && err.message.includes("EMAIL_HMAC_SECRET")) {
+      return NextResponse.json(
+        {
+          error: "AUTH_SECRET_NOT_CONFIGURED",
+          message:
+            "Server chart authentication secret (EMAIL_HMAC_SECRET) is not configured in deployment environment variables.",
+        },
+        { status: 503 }
+      );
+    }
     console.error("[auth/email-token] Error:", err);
     return NextResponse.json(
       { error: "Internal Server Error" },

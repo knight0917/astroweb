@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getChartsByEmail, saveChart, updateChart, deleteChart, normalizeEmail, findExistingChartByEmailAndData, StoredBirthChart } from "@/lib/db";
-import { verifyEmailToken } from "@/lib/emailToken";
+import { verifyEmailToken, isHmacSecretConfigured } from "@/lib/emailToken";
 import { checkRateLimit, extractClientIp } from "@/lib/rateLimiter";
 
 export const dynamic = "force-dynamic";
@@ -81,6 +81,37 @@ export async function GET(req: NextRequest) {
   }
 }
 
+function requireVerifiedWriteEmail(
+  req: NextRequest,
+  claimedEmail: string,
+  actionLabel: "save" | "update" | "delete"
+): { verifiedEmail: string } | { response: NextResponse } {
+  if (!isHmacSecretConfigured()) {
+    return {
+      response: NextResponse.json(
+        {
+          error: "AUTH_SECRET_NOT_CONFIGURED",
+          message:
+            "Server chart authentication secret (EMAIL_HMAC_SECRET) is not configured in deployment environment variables.",
+        },
+        { status: 503 }
+      ),
+    };
+  }
+
+  const verifiedEmail = resolveVerifiedEmail(req, claimedEmail);
+  if (!verifiedEmail) {
+    return {
+      response: NextResponse.json(
+        { error: `Unauthorized. A valid identity token is required to ${actionLabel} charts.` },
+        { status: 401 }
+      ),
+    };
+  }
+
+  return { verifiedEmail };
+}
+
 type ParsedChartPayload = Omit<StoredBirthChart, "createdAt" | "updatedAt">;
 
 function parseAndValidateChartPayload(
@@ -101,17 +132,12 @@ function parseAndValidateChartPayload(
     };
   }
 
-  // Verify caller identity via HMAC-signed token
-  const verifiedEmail = resolveVerifiedEmail(req, userEmail);
-  if (!verifiedEmail) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { error: `Unauthorized. A valid identity token is required to ${actionLabel} charts.` },
-        { status: 401 }
-      ),
-    };
+  // Verify server secret configuration + caller HMAC identity token
+  const authCheck = requireVerifiedWriteEmail(req, userEmail, actionLabel);
+  if ("response" in authCheck) {
+    return { ok: false, response: authCheck.response };
   }
+  const verifiedEmail = authCheck.verifiedEmail;
 
   const trimmedId = typeof id === "string" ? id.trim() : "";
   if (requireId && (!trimmedId || trimmedId.length > 64)) {
@@ -332,14 +358,12 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    // Verify caller identity via HMAC-signed token
-    const verifiedEmail = resolveVerifiedEmail(req, email);
-    if (!verifiedEmail) {
-      return NextResponse.json(
-        { error: "Unauthorized. A valid identity token is required to delete charts." },
-        { status: 401 }
-      );
+    // Verify server secret configuration + caller HMAC identity token
+    const authCheck = requireVerifiedWriteEmail(req, email, "delete");
+    if ("response" in authCheck) {
+      return authCheck.response;
     }
+    const verifiedEmail = authCheck.verifiedEmail;
 
     const success = await deleteChart(id, verifiedEmail);
     if (!success) {

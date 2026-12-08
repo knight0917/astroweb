@@ -114,12 +114,22 @@ export function evaluate15DayEmptyVaultRetention(
  * Asynchronously acquires or retrieves a cached HMAC-signed identity token
  * for client-server chart API operations.
  */
-export async function getOrFetchEmailToken(email: string): Promise<string | null> {
+export async function getOrFetchEmailToken(
+  email: string,
+  options: { forceRefresh?: boolean; throwOnServerError?: boolean } = {}
+): Promise<string | null> {
   if (!email || typeof window === "undefined") return null;
   const cleanEmail = email.trim().toLowerCase();
   const tokenKey = `vedic_chart_token_${cleanEmail}`;
-  const cached = localStorage.getItem(tokenKey);
-  if (cached) return cached;
+
+  if (options.forceRefresh) {
+    try {
+      localStorage.removeItem(tokenKey);
+    } catch (_) {}
+  } else {
+    const cached = localStorage.getItem(tokenKey);
+    if (cached) return cached;
+  }
 
   try {
     const res = await fetch("/api/auth/email-token", {
@@ -133,11 +143,52 @@ export async function getOrFetchEmailToken(email: string): Promise<string | null
         localStorage.setItem(tokenKey, data.token);
         return data.token;
       }
+    } else if (options.throwOnServerError) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(
+        errData?.message || errData?.error || `Failed to obtain chart identity token (${res.status}).`
+      );
     }
   } catch (err) {
+    if (options.throwOnServerError) throw err;
     console.warn("Could not acquire email token:", err);
   }
   return null;
+}
+
+/**
+ * Executes a chart API request with HMAC token header, automatically purging
+ * stale/expired cached browser tokens and retrying once on HTTP 401.
+ */
+async function fetchWithChartAuth(
+  email: string,
+  url: string,
+  init: RequestInit = {}
+): Promise<Response> {
+  const buildHeaders = (token: string | null): Record<string, string> => {
+    const merged: Record<string, string> = {};
+    if (init.headers) {
+      const h = new Headers(init.headers);
+      h.forEach((v, k) => {
+        merged[k] = v;
+      });
+    }
+    if (token) merged["x-chart-token"] = token;
+    return merged;
+  };
+
+  const initialToken = await getOrFetchEmailToken(email, { throwOnServerError: true });
+  const res = await fetch(url, { ...init, headers: buildHeaders(initialToken) });
+  if (res.status !== 401) {
+    return res;
+  }
+
+  // Clear cached/stale token (e.g. from local dev or rotated secret), fetch fresh token, retry once
+  const refreshedToken = await getOrFetchEmailToken(email, {
+    forceRefresh: true,
+    throwOnServerError: true,
+  });
+  return fetch(url, { ...init, headers: buildHeaders(refreshedToken) });
 }
 
 const defaultMatchmakingState: MatchmakingStoreState = {
@@ -608,14 +659,19 @@ export const useAstroStore = create<AstroState>((set, get) => ({
     set({ isSyncingDb: true });
     try {
       // Acquire HMAC-signed identity token for stateless authorization
-      const token = await getOrFetchEmailToken(targetEmail);
-      const headers: Record<string, string> = {};
-      if (token) headers["x-chart-token"] = token;
-
-      const res = await fetch(`/api/charts?email=${encodeURIComponent(targetEmail)}&_t=${Date.now()}`, {
-        headers,
+      let token = await getOrFetchEmailToken(targetEmail);
+      const url = `/api/charts?email=${encodeURIComponent(targetEmail)}&_t=${Date.now()}`;
+      let res = await fetch(url, {
+        headers: token ? { "x-chart-token": token } : {},
         cache: "no-store",
       });
+      if (res.status === 401) {
+        token = await getOrFetchEmailToken(targetEmail, { forceRefresh: true });
+        res = await fetch(url, {
+          headers: token ? { "x-chart-token": token } : {},
+          cache: "no-store",
+        });
+      }
       if (res.ok) {
         const data = await res.json();
         if (data.charts && Array.isArray(data.charts)) {
@@ -1070,13 +1126,9 @@ export const useAstroStore = create<AstroState>((set, get) => ({
       localStorage.setItem(STORAGE_USER_EMAIL_KEY, effectiveEmail);
       localStorage.removeItem(STORAGE_USER_EMAIL_EMPTY_SINCE_KEY);
 
-      const token = await getOrFetchEmailToken(effectiveEmail);
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token) headers["x-chart-token"] = token;
-
-      const res = await fetch("/api/charts", {
+      const res = await fetchWithChartAuth(effectiveEmail, "/api/charts", {
         method: "POST",
-        headers,
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id,
           userEmail: effectiveEmail,
@@ -1169,10 +1221,6 @@ export const useAstroStore = create<AstroState>((set, get) => ({
 
     let serverChart: any = null;
     if (effectiveEmail && typeof window !== "undefined") {
-      const token = await getOrFetchEmailToken(effectiveEmail);
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (token) headers["x-chart-token"] = token;
-
       const payload = {
         id: profileId,
         userEmail: effectiveEmail,
@@ -1186,17 +1234,17 @@ export const useAstroStore = create<AstroState>((set, get) => ({
         notes: nextNotes,
       };
 
-      let res = await fetch("/api/charts", {
+      let res = await fetchWithChartAuth(effectiveEmail, "/api/charts", {
         method: "PATCH",
-        headers,
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
 
       // If an older local-only chart was edited after linking an email vault, persist it to DB seamlessly
       if (res.status === 404 && !existing.userEmail) {
-        res = await fetch("/api/charts", {
+        res = await fetchWithChartAuth(effectiveEmail, "/api/charts", {
           method: "POST",
-          headers,
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ...payload, forceOverwrite: true }),
         });
       }
@@ -1323,15 +1371,15 @@ export const useAstroStore = create<AstroState>((set, get) => ({
 
     const effectiveEmail = target?.userEmail || userEmail;
     if (effectiveEmail && typeof window !== "undefined") {
-      getOrFetchEmailToken(effectiveEmail).then((token) => {
-        const headers: Record<string, string> = {};
-        if (token) headers["x-chart-token"] = token;
-
-        fetch(`/api/charts?id=${encodeURIComponent(profileId)}&email=${encodeURIComponent(effectiveEmail)}`, {
-          method: "DELETE",
-          headers,
-        }).catch((e) => console.warn("Failed to delete from DB:", e));
-      });
+      try {
+        await fetchWithChartAuth(
+          effectiveEmail,
+          `/api/charts?id=${encodeURIComponent(profileId)}&email=${encodeURIComponent(effectiveEmail)}`,
+          { method: "DELETE" }
+        );
+      } catch (e) {
+        console.warn("Failed to delete from DB:", e);
+      }
     }
   },
 

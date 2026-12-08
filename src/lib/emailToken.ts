@@ -9,6 +9,10 @@ import { createHmac, timingSafeEqual } from "crypto";
 const DEFAULT_TTL_DAYS = 30;
 const HEX_SIG_REGEX = /^[0-9a-f]{64}$/i;
 
+export function isHmacSecretConfigured(): boolean {
+  return Boolean(process.env.EMAIL_HMAC_SECRET?.trim()) || process.env.NODE_ENV !== "production";
+}
+
 function resolveHmacSecret(): string {
   const configured = process.env.EMAIL_HMAC_SECRET?.trim() || "";
   if (configured) return configured;
