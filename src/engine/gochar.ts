@@ -8,6 +8,15 @@ import * as Astronomy from "astronomy-engine";
 import { EphemerisResult } from "./types";
 import { RASHI_NAMES } from "./constants";
 import { getAyanamsha } from "./ayanamsha";
+import { calculateAshtakavarga } from "./ashtakavarga";
+import {
+  evaluateTransitAshtakavarga,
+  PlanetTransitAshtakavarga,
+} from "./ashtakavargaPredictive";
+import {
+  evaluateSadeSatiMoonBav,
+  SadeSatiMoonBavReport,
+} from "./ashtakavargaSecrets";
 
 export interface PlanetTransitInfo {
   id: string;
@@ -34,6 +43,8 @@ export interface PlanetTransitInfo {
   shieldingPlanets: string[];
   netEfficacy: "Full Auspicious" | "Obstructed (Vedha)" | "Inauspicious" | "Shielded (Vipareeta Vedha)" | "Neutral";
   vedhaExplanation?: string;
+  // BVB / Parashari Ashtakavarga Transit Telemetry (SAV <28/>=28, Own BAV 0-8, Live Kakshya 1-8)
+  ashtakavargaTransit?: PlanetTransitAshtakavarga;
 }
 
 export type SadeSatiPhaseType =
@@ -67,6 +78,8 @@ export interface SadeSatiAnalysis {
   nextCycleStartDate?: Date;
   nextCycleStartFormatted?: string;
   phaseProgressPercent?: number;
+  // Manoj Kaushik BVB Rule: Moon's BAV across the 3 Sade Sati signs (12th, 1st, 2nd from Moon)
+  moonBavSadeSati?: SadeSatiMoonBavReport;
 }
 
 export interface GocharResult {
@@ -158,6 +171,13 @@ export function calculateGochar(
   const natalAscRashi = Math.floor(natalEphemeris.ascendant.siderealLongitude / 30);
 
   const mainPlanetKeys = ["Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Rahu", "Ketu"];
+
+  // Precompute Ashtakavarga once for SAV/BAV/Kakshya transit overlay + 3-Phase Moon BAV Sade Sati
+  const natalAv = calculateAshtakavarga(natalEphemeris);
+  const avTransitMap = new Map<string, PlanetTransitAshtakavarga>();
+  for (const item of evaluateTransitAshtakavarga(natalEphemeris, transitEphemeris, natalAv)) {
+    avTransitMap.set(item.planetId, item);
+  }
 
   // Pass 1: Catalog transit houses from Natal Moon for all planets
   const planetTransitHouses: Record<string, number> = {};
@@ -317,6 +337,7 @@ export function calculateGochar(
       shieldingPlanets,
       netEfficacy,
       vedhaExplanation,
+      ashtakavargaTransit: avTransitMap.get(key),
     });
   }
 
@@ -432,6 +453,7 @@ export function calculateGochar(
     remainingDurationFormatted,
     nextCycleStartDate,
     nextCycleStartFormatted: nextCycleStartDate ? formatTransitDate(nextCycleStartDate) : undefined,
+    moonBavSadeSati: evaluateSadeSatiMoonBav(natalEphemeris, natalAv, transitEphemeris),
   };
 
   const guruTransit = transits.find((t) => t.id === "Jupiter");

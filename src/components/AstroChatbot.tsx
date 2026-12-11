@@ -47,6 +47,9 @@ import { generateUchhaNeechaAwarenessMasterReport } from "../engine/uchhaNeechaA
 import { generateRishiDrekkanaMasterReport } from "../engine/rishiDrekkanaAwareness";
 import { calculateAllLagnas } from "../engine/allLagnas";
 import { calculateAshtakavarga } from "../engine/ashtakavarga";
+import { generateAshtakavargaPredictiveReport } from "../engine/ashtakavargaPredictive";
+import { generateAshtakavargaSecretsReport } from "../engine/ashtakavargaSecrets";
+import { evaluatePersonalBavMuhurta } from "../engine/muhurta";
 import { arbitratePredictiveQuery, PredictiveArbitrationResult } from "../engine/predictiveArbitrator";
 import { EphemerisResult } from "../engine/types";
 import {
@@ -3169,7 +3172,121 @@ Whenever analyzing life domains, look at the house from the relevant Lagna: weal
 \`\`\``;
   }
 
-  // Interceptor 40: Ascendant (Lagna) Bhinnashtakavarga (49 Bindus) & Directional Plot / Land Purchase Engine
+  // Interceptor 39B: Manoj Kaushik (BVB) Ashtakavarga Secrets (4 Khandas, 7 SAV Pairings, Sun Immunity, Happiness OF vs FROM, Rotated BAV Dasha, Sade Sati Moon BAV, Shodhya Pinda Mod-27)
+  if (
+    /\b(bandhu khanda|sevaka khanda|poshaka khanda|ghataka khanda|four khandas|4 khandas|house.?to.?house sav|sav pair|sun immunity.*bav|happiness of.*happiness from|rotated bav|sade sati.*moon bav|moon bav.*sade sati|shodhya pinda.*27|mod 27.*nakshatra|manoj kaushik|mercury.*speech.*prastara)\b/i.test(q)
+  ) {
+    const evalDate = transitEphem?.utcDate ? new Date(transitEphem.utcDate) : new Date();
+    const secrets = generateAshtakavargaSecretsReport(
+      natalEphem,
+      transitEphem,
+      natalEphem.utcDate,
+      evalDate
+    );
+    const fk = secrets.fourKhandas;
+    const ps = secrets.prastaraSecrets;
+    const ss = secrets.sadeSatiMoonBav;
+    const ag = secrets.annualGrowth;
+
+    const pairsMd = secrets.housePairComparisons
+      .map((p) => `- **${p.title}:** ${p.leftLabel} **${p.leftBindus}** vs ${p.rightLabel} **${p.rightBindus}**${p.thirdHouse ? ` (H4 Shield: **${p.thirdBindus}**)` : ""} → **${p.headline}**`)
+      .join("\n");
+
+    const mod27Md = secrets.shodhyaPindaTriggers
+      .map(
+        (t) =>
+          `- **${t.planetId} (${t.lifeDomain}):** ${t.formulaText}${t.trinalNakshatras.length > 0 ? ` • Trines: ${t.trinalNakshatras.map((x) => x.name).join(", ")}` : ""}${t.isTriggeredNow ? ` • 🔥 **ACTIVE:** ${t.activeSlowTransitHits.join("; ")}` : ""}`
+      )
+      .join("\n");
+
+    return `### ✨ **Manoj Kaushik (BVB) Ashtakavarga Secrets Diagnostic**
+
+#### 🏛️ **1. Four Character Khandas (Avg 84.25 / 337):**
+- ${fk.synthesis}
+- ${fk.khandas.map((k) => `**${k.name}** (H${k.houses.join(",")}): **${k.bindus}** (${k.deltaFromAverage >= 0 ? "+" : ""}${k.deltaFromAverage})`).join(" • ")}
+
+#### ⚖️ **2. Seven House-to-House SAV Comparisons:**
+${pairsMd}
+
+#### 🌟 **3. Planetary Prastara Secrets:**
+- **☀️ Sun Immunity (<4 Rule):** **${ps.sunImmunity.currentStatusLabel}** — ${ps.sunImmunity.guidance}
+- **🌙 Moon 6+ Harmony & Live Kakshya Mood:** ${ps.moonSecrets.compatibilitySummary} Active Kakshya #${ps.moonSecrets.activeMoodSlot.kakshyaNumber} (${ps.moonSecrets.activeMoodSlot.lord}) → **${ps.moonSecrets.activeMoodSlot.actionCue}**.
+- **🏠 Mars Property (OF vs. FROM):** Occupied H${ps.marsPropertyHappiness.occupiedHouseNumber} (**${ps.marsPropertyHappiness.ofBindus}/8**) vs 4th from Mars H${ps.marsPropertyHappiness.fromHouseNumber} (**${ps.marsPropertyHappiness.fromBindus}/8**) → **${ps.marsPropertyHappiness.quadrantTitle}**.
+- **👶 Jupiter Progeny (OF vs. FROM):** Occupied H${ps.jupiterProgenyHappiness.occupiedHouseNumber} (**${ps.jupiterProgenyHappiness.ofBindus}/8**) vs 5th from Jupiter H${ps.jupiterProgenyHappiness.fromHouseNumber} (**${ps.jupiterProgenyHappiness.fromBindus}/8**) → **${ps.jupiterProgenyHappiness.quadrantTitle}**.
+- **🎙️ Mercury Speech (H2 ${ps.mercurySpeech.secondHouseSignName}):** **${ps.mercurySpeech.mercuryH2Bindus}/8** (${ps.mercurySpeech.eloquenceTier}) • Cultivate traits of: **${ps.mercurySpeech.contributingPlanets.map((c) => c.lord).join(", ") || "None"}**.
+
+#### 🪐 **4. Sade Sati Moon BAV & Annual Jupiter Growth:**
+- **Sade Sati via Moon BAV:** **${ss.overallSadeSatiQuality}** (**${ss.totalMoonBavAcross3Phases}/24**) — ${ss.phases.map((p) => `${p.signName} (${p.moonBavBindus}/8)`).join(" • ")}.
+- **Annual Progression + Jupiter:** ${ag.synthesis} → **${ag.growthRating}**.
+
+#### 🎯 **5. Shodhya Pinda Mod-27 Sensitive Nakshatra Triggers (from Ashwini):**
+${mod27Md}
+
+*⚡ Instant BVB Ashtakavarga Secrets Computation (0ms)*`;
+  }
+
+  // Interceptor 40: BVB / R.C. Dadwal Predictive Ashtakavarga Suite (Kendra+Trikona, 0-Bindu, Dasha BAV, Personal BAV Muhurta, Lagna BAV Health/Freedom)
+  if (
+    /\b(kendra.?trikona.*(sav|bindu|ashtak)|zero bindu|0 bindu|bindu.?shunya|ashtakavarga dasha|bav dasha|personal.*bav.*muhurta|moon bav.*muhurta|337 vs 376|north vs south.*ashtak|dadwal|nehru.*lagna bav|lagna bav.*(health|freedom|8th)|marriage kakshya)\b/i.test(q)
+  ) {
+    const evalDate = transitEphem?.utcDate ? new Date(transitEphem.utcDate) : new Date();
+    const pred = generateAshtakavargaPredictiveReport(
+      natalEphem,
+      transitEphem,
+      natalEphem.utcDate,
+      evalDate
+    );
+    const todayBavMuhurta = evaluatePersonalBavMuhurta(
+      natalEphem,
+      evalDate,
+      natalEphem.location,
+      natalEphem.ayanamshaType,
+      "generalAuspicious",
+      pred.av
+    );
+    const kt = pred.kendraTrikonaBalance;
+    const lr = pred.lagnaResilience;
+    const md = pred.activeDashas.mahadasha;
+    const ad = pred.activeDashas.antardasha;
+
+    const zeroLines =
+      pred.zeroBinduAlerts.length > 0
+        ? pred.zeroBinduAlerts
+            .slice(0, 5)
+            .map((a) => `- **${a.planetId} (0 pts in ${a.signName}, H${a.houseNumber}):** [${a.severity} • ${a.collisionTags.join(", ")}] ${a.interpretation}`)
+            .join("\n")
+        : "- ✅ **Zero Bindu-Shunya Collisions:** All 7 planets hold at least 1 bindu across every sign of your chart.";
+
+    const topRemedies = pred.bavRemedies
+      .slice(0, 3)
+      .map(
+        (r) =>
+          `- **${r.planetId} → Peak ${r.primaryPeakSignName} (${r.primaryPeakBindus}/8):** ${r.lagnaAssociationAdvice} ${r.sevaRecommendation}`
+      )
+      .join("\n");
+
+    return `### ☸️ **BVB Predictive Ashtakavarga Diagnostic (Strict 337 Standard)**
+
+- **SAV Convention:** **${lr.savTotal} Total Bindus** (Lagna BAV **${lr.lagnaBavTotal} bindus** kept separate so the classical **28-point** house benchmark remains undistorted).
+- **⚖️ Kendra+Trikona vs. Remaining Houses:** Kendra+Trikona (1,4,5,7,9,10) = **${kt.kendraTrikonaTotal}** vs. Remaining (2,3,6,8,11,12) = **${kt.remainingTotal}** → **${kt.archetypeTitle}**. ${kt.classicalVerdict}
+- **🛡️ Lagna BAV Health, Freedom & 8th-House Audit:**
+  - **Lagna BAV H1:** **${lr.lagnaBavHouse1}/8** (${lr.vitalityFreedomTier}) — ${lr.statusVsFreedomNote}
+  - **8th vs. Lagna Cross-Check:** SAV H1 (**${lr.savHouse1}**) vs H8 (**${lr.savHouse8}**) | Lagna BAV H1 (**${lr.lagnaBavHouse1}**) vs H8 (**${lr.lagnaBavHouse8}**) → **${lr.resilienceStatus}**. ${lr.resilienceExplanation}
+- **⏳ Active Dasha 3-Pillar BAV Delivery:**
+  ${md ? `- **Mahadasha (${md.dashaPlanet}${md.evaluatedViaDispositor ? ` via ${md.bavPlanetUsed}` : ""}):** Own **${md.ownPlacementBindus}/8**, Owned Avg **${md.ownedHousesAverage}/8**, 10th-from-Lord **${md.tenthFromPlanetBindus}/8** (H${md.tenthFromPlanetHouseFromLagna}) → **${md.deliveryTier} (${md.pillarsPassed}/3)**.`: ""}
+  ${ad ? `- **Antardasha (${ad.dashaPlanet}${ad.evaluatedViaDispositor ? ` via ${ad.bavPlanetUsed}` : ""}):** Own **${ad.ownPlacementBindus}/8**, Owned Avg **${ad.ownedHousesAverage}/8**, 10th-from-Lord **${ad.tenthFromPlanetBindus}/8** → **${ad.deliveryTier} (${ad.pillarsPassed}/3)**.`: ""}
+- **🌙 Today's Personal BAV Muhurta Gate (${todayBavMuhurta.dateIso}):** Transit Moon in **${todayBavMuhurta.transitMoonSignName}** holds **${todayBavMuhurta.moonBavBindus}/8 BAV** (${todayBavMuhurta.moonBavPass ? "PASS ≥5" : "CAUTION <5"}, SAV **${todayBavMuhurta.moonSavBindus}**) • ${todayBavMuhurta.karakaPlanet} BAV **${todayBavMuhurta.karakaBavBindus}/8** → **${todayBavMuhurta.personalStatus}**.
+
+#### 🚨 **Bindu-Shunya (0-Point) Radar:**
+${zeroLines}
+
+#### 🌿 **Peak-Bindu BAV Remedies:**
+${topRemedies}
+
+*⚡ Instant BVB Ashtakavarga Computation (0ms)*`;
+  }
+
+  // Interceptor 41: Ascendant (Lagna) Bhinnashtakavarga (49 Bindus) & Directional Plot / Land Purchase Engine
   if (
     /\b(lagna bhinnashtakavarga|lagnashtakavarga|ascendant bhinnashtakavarga|lagna bav|49 bindus|buy a plot|buy plot|buy land|plot direction|land direction|direction to buy plot|which direction.*plot|which direction.*land|which direction.*house|plot purchase)\b/i.test(q)
   ) {

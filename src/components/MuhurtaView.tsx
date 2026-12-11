@@ -5,10 +5,14 @@ import { useAstroStore } from "../store/useAstroStore";
 import {
   calculateDayMuhurta,
   evaluateEventMuhurta,
+  evaluatePersonalBavMuhurta,
+  scanPersonalBavMuhurtaDates,
   EventCategory,
   DayPanchangaShuddhi,
   EventMuhurtaRecommendation,
+  PersonalBavMuhurtaResult,
 } from "../engine/muhurta";
+import { calculateAshtakavarga } from "../engine/ashtakavarga";
 import {
   calculateSamirTripathiPanchang,
   DailySamirTripathiPanchang,
@@ -25,6 +29,7 @@ export default function MuhurtaView() {
   );
   const [activeTab, setActiveTab] = useState<"panchang" | "muhurta" | "events" | "chandrabala" | "nakshatra_activation">("panchang");
   const [selectedCategory, setSelectedCategory] = useState<EventCategory | "all">("all");
+  const [show14DayScanner, setShow14DayScanner] = useState(false);
   const [nakshatraSearch, setNakshatraSearch] = useState("");
 
   const targetDate = useMemo(() => new Date(selectedDate), [selectedDate]);
@@ -56,6 +61,34 @@ export default function MuhurtaView() {
   const recommendations: EventMuhurtaRecommendation[] = useMemo(() => {
     return eventCategories.map((c) => evaluateEventMuhurta(c.id, dayData));
   }, [dayData]);
+
+  // Personal Ashtakavarga (BAV) Muhurta Gates for the active native chart
+  const natalAv = useMemo(() => {
+    if (!natalEphemeris) return null;
+    return calculateAshtakavarga(natalEphemeris);
+  }, [natalEphemeris]);
+
+  const personalBavByCategory = useMemo(() => {
+    const map: Partial<Record<EventCategory, PersonalBavMuhurtaResult>> = {};
+    if (!natalEphemeris || !natalAv) return map;
+    for (const c of eventCategories) {
+      map[c.id] = evaluatePersonalBavMuhurta(
+        natalEphemeris,
+        targetDate,
+        location,
+        ayanamsha,
+        c.id,
+        natalAv
+      );
+    }
+    return map;
+  }, [natalEphemeris, natalAv, targetDate, location, ayanamsha]);
+
+  const scanned14Days = useMemo(() => {
+    if (!show14DayScanner || activeTab !== "events" || !natalEphemeris) return null;
+    const cat: EventCategory = selectedCategory === "all" ? "generalAuspicious" : selectedCategory;
+    return scanPersonalBavMuhurtaDates(natalEphemeris, targetDate, 14, location, ayanamsha, cat);
+  }, [show14DayScanner, activeTab, natalEphemeris, targetDate, location, ayanamsha, selectedCategory]);
 
   const filteredNakshatras = useMemo(() => {
     if (!nakshatraSearch.trim()) return NAKSHATRA_ACTIVATION_TABLE;
@@ -835,6 +868,81 @@ export default function MuhurtaView() {
       {/* TAB 4: EVENT SUITABILITY */}
       {activeTab === "events" && (
         <div className="space-y-4">
+          {/* Personal Ashtakavarga (BAV) Muhurta Gate Banner (R.C. Dadwal BVB Rule) */}
+          {personalBavByCategory.generalAuspicious && (
+            <div className="glass-panel p-4 rounded-2xl border border-amber-500/40 bg-gradient-to-r from-amber-950/30 via-slate-950/90 to-slate-950 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-base">🌙</span>
+                    <h4 className="text-xs sm:text-sm font-black text-amber-300 uppercase tracking-wider">
+                      Personal Ashtakavarga Muhurta Gate (Your Natal Chart)
+                    </h4>
+                    <span
+                      className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
+                        personalBavByCategory.generalAuspicious.moonBavPass
+                          ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                          : "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                      }`}
+                    >
+                      Transit Moon BAV: {personalBavByCategory.generalAuspicious.moonBavBindus}/8{" "}
+                      {personalBavByCategory.generalAuspicious.moonBavPass ? "(PASS ≥5)" : "(CAUTION <5)"}
+                    </span>
+                    <span
+                      className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
+                        personalBavByCategory.generalAuspicious.moonSavPass
+                          ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/30"
+                          : "bg-amber-950/60 text-amber-300 border-amber-500/30"
+                      }`}
+                    >
+                      Sign SAV: {personalBavByCategory.generalAuspicious.moonSavBindus} (
+                      {personalBavByCategory.generalAuspicious.transitMoonSignName})
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-300">
+                    A generic Panchang date is not enough — for personal success, Transit Moon must hold <strong>≥5 bindus</strong> in your Moon BAV alongside a strong Karaka planet BAV.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShow14DayScanner((v) => !v)}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500/20 text-amber-200 border border-amber-500/40 hover:bg-amber-500/30 transition-all cursor-pointer shrink-0"
+                >
+                  {show14DayScanner ? "Hide 14-Day BAV Scanner" : "🔍 Scan Next 14 Days (Moon BAV ≥5)"}
+                </button>
+              </div>
+
+              {show14DayScanner && scanned14Days && (
+                <div className="pt-2 border-t border-slate-800 space-y-2">
+                  <div className="text-[11px] text-slate-400">
+                    {scanned14Days.bestDates.length > 0
+                      ? `Found ${scanned14Days.bestDates.length} dates in the next 14 days with your personal Transit Moon BAV ≥5 (click any date to inspect):`
+                      : "No dates in this 14-day window have Transit Moon BAV ≥5; advance the date selector to scan further."}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {scanned14Days.bestDates.map((d) => (
+                      <button
+                        key={d.dateIso}
+                        type="button"
+                        onClick={() => setSelectedDate(d.dateIso)}
+                        className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-mono transition-all cursor-pointer ${
+                          d.dateIso === selectedDate
+                            ? "bg-amber-500 text-slate-950 border-amber-400 font-black"
+                            : d.isStrongPersonalDate
+                            ? "bg-emerald-950/50 text-emerald-200 border-emerald-500/40 hover:border-emerald-400"
+                            : "bg-slate-900 text-slate-300 border-slate-700 hover:border-amber-500/40"
+                        }`}
+                      >
+                        {d.dateIso} • {d.moonSignName.slice(0, 3)} • ☽{d.moonBavBindus}/8 • {d.karakaPlanet.slice(0, 3)} {d.karakaBavBindus}/8
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => setSelectedCategory("all")}
@@ -901,6 +1009,37 @@ export default function MuhurtaView() {
                   </p>
 
                   <div className="space-y-1.5 pt-2 border-t border-slate-800 text-[11px]">
+                    {personalBavByCategory[rec.category] && (
+                      <div className="p-2 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[10px]">
+                          <span className="font-sans font-bold text-amber-300">Personal BAV Gate:</span>
+                          <div className="flex flex-wrap gap-1.5">
+                            <span
+                              className={`px-1.5 py-0.5 rounded border font-bold ${
+                                personalBavByCategory[rec.category]!.moonBavPass
+                                  ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40"
+                                  : "bg-rose-950/60 text-rose-300 border-rose-500/40"
+                              }`}
+                            >
+                              Moon BAV: {personalBavByCategory[rec.category]!.moonBavBindus}/8
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded border font-bold ${
+                                personalBavByCategory[rec.category]!.karakaBavPass
+                                  ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40"
+                                  : "bg-rose-950/60 text-rose-300 border-rose-500/40"
+                              }`}
+                            >
+                              {personalBavByCategory[rec.category]!.karakaPlanet} BAV:{" "}
+                              {personalBavByCategory[rec.category]!.karakaBavBindus}/8
+                            </span>
+                          </div>
+                        </div>
+                        <p className="text-[10.5px] text-slate-300 leading-snug">
+                          {personalBavByCategory[rec.category]!.rationale}
+                        </p>
+                      </div>
+                    )}
                     {rec.favorableFactors.length > 0 && (
                       <div className="text-emerald-300">
                         <span className="font-bold">✓ Favorable: </span>

@@ -1693,10 +1693,23 @@ export interface KakshyaZoneItem {
   transitActivationStatus: string;
 }
 
+export interface PlanetKakshyaDetail {
+  planetName: string;
+  signIndex: number;
+  signName: string;
+  degreeInSign: number;
+  activeKakshyaNumber: number; // 1 to 8
+  activeKakshyaLord: string;
+  activeHasBeneficBindu: boolean;
+  kakshyas: KakshyaZoneItem[];
+}
+
 export interface PatelAshtakavargaAnalysis {
   shodhyaPindas: ShodhyaPindaReport[];
   sarvashtakaShodhyaPindaTotal: number;
   kakshyas: KakshyaZoneItem[];
+  planetKakshyas?: Record<string, PlanetKakshyaDetail>;
+  usesLiveTransit?: boolean;
   vitalPlanetaryPindas: { planet: string; pinda: number; strengthTier: string }[];
   masterPatelSynthesis: string;
 }

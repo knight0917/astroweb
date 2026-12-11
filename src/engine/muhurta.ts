@@ -6,9 +6,12 @@
  * - Brihat Samhita (बृहत् संहिता)
  */
 
-import { GeoLocation } from "./types";
+import { AyanamshaType, EphemerisResult, GeoLocation } from "./types";
 import { calculateVedicEphemeris } from "./ephemeris";
 import { resolveLocalSolarDayBounds } from "./upagrahas";
+import { RASHI_NAMES } from "./constants";
+import { AshtakavargaResult, calculateAshtakavarga } from "./ashtakavarga";
+import { ClassicalSevenPlanet } from "./ashtakavargaPredictive";
 
 export type EventCategory =
   | "grihaPravesh"
@@ -371,4 +374,211 @@ export function evaluateEventMuhurta(
       };
     }
   }
+}
+
+// ==========================================
+// PERSONAL ASHTAKAVARGA (BAV) MUHURTA GATE
+// (BVB / R.C. Dadwal Principle: Transit Moon >= 5 BAV + Activity Karaka BAV)
+// ==========================================
+
+export const EVENT_MUHURTA_KARAKAS: Record<
+  EventCategory,
+  { primary: ClassicalSevenPlanet; secondary: ClassicalSevenPlanet; description: string }
+> = {
+  vivaha: {
+    primary: "Venus",
+    secondary: "Jupiter",
+    description: "Venus (Marriage Karaka) & Jupiter (Dharmic Blessings)",
+  },
+  businessOpening: {
+    primary: "Mercury",
+    secondary: "Jupiter",
+    description: "Mercury (Commerce & Trade) & Jupiter (Financial Expansion)",
+  },
+  grihaPravesh: {
+    primary: "Mars",
+    secondary: "Venus",
+    description: "Mars (Bhumi / Structure) & Venus (Domestic Comfort)",
+  },
+  propertyRegistration: {
+    primary: "Mars",
+    secondary: "Jupiter",
+    description: "Mars (Land & Real Estate) & Jupiter (Enduring Asset)",
+  },
+  vehiclePurchase: {
+    primary: "Venus",
+    secondary: "Mars",
+    description: "Venus (Vehicles & Luxury) & Mars (Mechanical Safety)",
+  },
+  generalAuspicious: {
+    primary: "Jupiter",
+    secondary: "Sun",
+    description: "Jupiter (Universal Grace) & Sun (Vitality & Authority)",
+  },
+};
+
+export interface PersonalBavMuhurtaResult {
+  dateIso: string;
+  category: EventCategory;
+  transitMoonSignIndex: number;
+  transitMoonSignName: string;
+  moonBavBindus: number; // Must be >= 5 per BVB / Dadwal rule
+  moonBavPass: boolean;
+  moonSavBindus: number;
+  moonSavPass: boolean; // >= 28 baseline
+  karakaPlanet: ClassicalSevenPlanet;
+  karakaTransitSignName: string;
+  karakaBavBindus: number; // >= 4 favorable, >= 5 strong
+  karakaBavPass: boolean;
+  secondaryKaraka: ClassicalSevenPlanet;
+  secondaryKarakaBavBindus: number;
+  karakaDescription: string;
+  personalStatus: "Strong Personal Muhurta" | "Moderate / Borderline" | "Avoid — Personal BAV Weak";
+  rationale: string;
+}
+
+export function evaluatePersonalBavMuhurta(
+  natalEphemeris: EphemerisResult,
+  targetDate: Date,
+  location: GeoLocation,
+  ayanamsha: AyanamshaType = natalEphemeris.ayanamshaType || "Lahiri",
+  category: EventCategory = "generalAuspicious",
+  precomputedAv?: AshtakavargaResult
+): PersonalBavMuhurtaResult {
+  if (!(targetDate instanceof Date) || Number.isNaN(targetDate.getTime())) {
+    throw new Error("Invalid targetDate passed to evaluatePersonalBavMuhurta.");
+  }
+
+  const av = precomputedAv ?? calculateAshtakavarga(natalEphemeris);
+  const transitEphem = calculateVedicEphemeris(targetDate, location, ayanamsha);
+
+  const moonLon = ((transitEphem.planets.Moon?.siderealLongitude ?? 0) % 360 + 360) % 360;
+  const transitMoonSignIndex = Math.floor(moonLon / 30);
+  const transitMoonSignName = RASHI_NAMES[transitMoonSignIndex].englishName;
+
+  const moonBavBindus = av.bav.Moon?.rashiBindus[transitMoonSignIndex] ?? 0;
+  const moonBavPass = moonBavBindus >= 5;
+  const moonSavBindus = av.sarvaRashiBindus[transitMoonSignIndex] ?? 0;
+  const moonSavPass = moonSavBindus >= 28;
+
+  const karakaSpec = EVENT_MUHURTA_KARAKAS[category] ?? EVENT_MUHURTA_KARAKAS.generalAuspicious;
+  const karakaLon =
+    ((transitEphem.planets[karakaSpec.primary]?.siderealLongitude ?? 0) % 360 + 360) % 360;
+  const karakaSignIdx = Math.floor(karakaLon / 30);
+  const karakaTransitSignName = RASHI_NAMES[karakaSignIdx].englishName;
+  const karakaBavBindus = av.bav[karakaSpec.primary]?.rashiBindus[karakaSignIdx] ?? 0;
+  const karakaBavPass = karakaBavBindus >= 4;
+
+  const secLon =
+    ((transitEphem.planets[karakaSpec.secondary]?.siderealLongitude ?? 0) % 360 + 360) % 360;
+  const secSignIdx = Math.floor(secLon / 30);
+  const secondaryKarakaBavBindus = av.bav[karakaSpec.secondary]?.rashiBindus[secSignIdx] ?? 0;
+
+  let personalStatus: PersonalBavMuhurtaResult["personalStatus"];
+  let rationale: string;
+
+  if (moonBavPass && karakaBavPass) {
+    personalStatus = "Strong Personal Muhurta";
+    rationale = `Meets R.C. Dadwal's Personal Muhurta Law: Transit Moon in ${transitMoonSignName} holds ${moonBavBindus}/8 BAV (>=5) with SAV ${moonSavBindus}, and activity ruler ${karakaSpec.primary} holds ${karakaBavBindus}/8 BAV in ${karakaTransitSignName}.`;
+  } else if (moonBavBindus === 4 && karakaBavPass) {
+    personalStatus = "Moderate / Borderline";
+    rationale = `Transit Moon in ${transitMoonSignName} holds ${moonBavBindus}/8 BAV (1 point short of the ideal >=5 threshold); ${karakaSpec.primary} holds ${karakaBavBindus}/8 BAV. Usable for routine tasks, but wait for a >=5 Moon BAV date for high-stakes launches.`;
+  } else {
+    personalStatus = "Avoid — Personal BAV Weak";
+    rationale = `Generic Panchang alone is insufficient: Transit Moon in ${transitMoonSignName} has ${moonBavBindus}/8 BAV (needs >=5) and ${karakaSpec.primary} has ${karakaBavBindus}/8 BAV in ${karakaTransitSignName} (SAV ${moonSavBindus}). Choose a stronger personal lunar BAV day.`;
+  }
+
+  return {
+    dateIso: targetDate.toISOString().slice(0, 10),
+    category,
+    transitMoonSignIndex,
+    transitMoonSignName,
+    moonBavBindus,
+    moonBavPass,
+    moonSavBindus,
+    moonSavPass,
+    karakaPlanet: karakaSpec.primary,
+    karakaTransitSignName,
+    karakaBavBindus,
+    karakaBavPass,
+    secondaryKaraka: karakaSpec.secondary,
+    secondaryKarakaBavBindus,
+    karakaDescription: karakaSpec.description,
+    personalStatus,
+    rationale,
+  };
+}
+
+export interface ScannedPersonalMuhurtaDay {
+  dateIso: string;
+  panchangaShuddhiScore: number;
+  moonSignName: string;
+  moonBavBindus: number;
+  moonSavBindus: number;
+  karakaPlanet: ClassicalSevenPlanet;
+  karakaBavBindus: number;
+  isStrongPersonalDate: boolean;
+  compositeScore: number;
+}
+
+export function scanPersonalBavMuhurtaDates(
+  natalEphemeris: EphemerisResult,
+  startDate: Date,
+  days: number = 14,
+  location: GeoLocation,
+  ayanamsha: AyanamshaType = natalEphemeris.ayanamshaType || "Lahiri",
+  category: EventCategory = "generalAuspicious"
+): {
+  scannedDays: ScannedPersonalMuhurtaDay[];
+  bestDates: ScannedPersonalMuhurtaDay[];
+} {
+  const safeDays = Math.max(1, Math.min(31, Math.floor(days || 14)));
+  const av = calculateAshtakavarga(natalEphemeris);
+  const baseMs = Date.UTC(
+    startDate.getUTCFullYear(),
+    startDate.getUTCMonth(),
+    startDate.getUTCDate(),
+    6,
+    30,
+    0
+  );
+
+  const scannedDays: ScannedPersonalMuhurtaDay[] = [];
+
+  for (let offset = 0; offset < safeDays; offset++) {
+    const d = new Date(baseMs + offset * 24 * 3600 * 1000);
+    const dayData = calculateDayMuhurta(d, location);
+    const bavRes = evaluatePersonalBavMuhurta(natalEphemeris, d, location, ayanamsha, category, av);
+
+    const isStrongPersonalDate =
+      bavRes.moonBavPass && bavRes.karakaBavPass && dayData.shuddhiScore >= 65;
+
+    const compositeScore = Math.min(
+      100,
+      Math.round(
+        dayData.shuddhiScore * 0.45 +
+          Math.min(8, bavRes.moonBavBindus) * 5 +
+          Math.min(8, bavRes.karakaBavBindus) * 2.5 +
+          (bavRes.moonSavPass ? 5 : 0)
+      )
+    );
+
+    scannedDays.push({
+      dateIso: d.toISOString().slice(0, 10),
+      panchangaShuddhiScore: dayData.shuddhiScore,
+      moonSignName: bavRes.transitMoonSignName,
+      moonBavBindus: bavRes.moonBavBindus,
+      moonSavBindus: bavRes.moonSavBindus,
+      karakaPlanet: bavRes.karakaPlanet,
+      karakaBavBindus: bavRes.karakaBavBindus,
+      isStrongPersonalDate,
+      compositeScore,
+    });
+  }
+
+  const bestDates = [...scannedDays]
+    .filter((d) => d.moonBavBindus >= 5)
+    .sort((a, b) => b.compositeScore - a.compositeScore);
+
+  return { scannedDays, bestDates };
 }

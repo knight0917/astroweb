@@ -10499,3 +10499,396 @@ test("Phase 76: Editable Saved Birth Charts (DB updateChart, IDOR Ownership Guar
     await deleteChart(chartId2, ownerEmail).catch(() => {});
   }
 });
+
+test("Phase 77: BVB / R.C. Dadwal Predictive Ashtakavarga Suite (Kendra+Trikona, 0-Bindu, Dasha/Transit/Muhurta BAV, Lagna Resilience & Live/Marriage Kakshya)", async () => {
+  const { calculateVedicEphemeris } = await import("../src/engine/ephemeris.ts");
+  const { calculateAshtakavarga } = await import("../src/engine/ashtakavarga.ts");
+  const {
+    evaluateKendraTrikonaBalance,
+    evaluateZeroBinduAlerts,
+    evaluateDashaLordBav,
+    evaluateLagnaBavResilience,
+    evaluateTransitAshtakavarga,
+    evaluateBavRemedies,
+    evaluateMarriageKakshya,
+    generateAshtakavargaPredictiveReport,
+    MARRIAGE_KAKSHYA_PROFILES,
+    KAKSHYA_LORDS_ORDER,
+  } = await import("../src/engine/ashtakavargaPredictive.ts");
+  const { calculateGochar } = await import("../src/engine/gochar.ts");
+  const { evaluatePersonalBavMuhurta, scanPersonalBavMuhurtaDates } = await import("../src/engine/muhurta.ts");
+  const { evaluatePatelAshtakavarga } = await import("../src/engine/patelAshtakavarga.ts");
+  const { buildAstroDossier } = await import("../src/engine/chatContext.ts");
+
+  const delhi = {
+    cityName: "New Delhi",
+    country: "India",
+    latitude: 28.6139,
+    longitude: 77.209,
+    elevation: 216,
+    timezoneOffsetHours: 5.5,
+  };
+  const birthDate = new Date("1990-05-14T04:15:00Z");
+  const transitDate = new Date("2026-12-11T09:30:00Z");
+  const natalEphem = calculateVedicEphemeris(birthDate, delhi, "Lahiri", "WholeSign", "Mean");
+  const transitEphem = calculateVedicEphemeris(transitDate, delhi, "Lahiri", "WholeSign", "Mean");
+  const av = calculateAshtakavarga(natalEphem);
+
+  // 1. Strict 337 invariant + Kendra/Trikona vs Remaining Balance
+  assert.strictEqual(av.totalSAV, 337);
+  const kt = evaluateKendraTrikonaBalance(av);
+  assert.strictEqual(kt.grandTotal, 337, "Kendra+Trikona + Remaining must strictly equal 337");
+  assert.strictEqual(kt.kendraTrikonaTotal + kt.remainingTotal, 337);
+  assert.strictEqual(kt.kendraTrikonaHouses.length, 6);
+  assert.strictEqual(kt.remainingHouses.length, 6);
+  assert.ok(kt.dominantGroup === "kendra_trikona" || kt.dominantGroup === "remaining");
+
+  // Verify synthetic Lord Rama ratio (157 vs 180) vs Orthodox ratio (180 vs 157)
+  const ramaSyntheticAv = {
+    ...av,
+    sarvaHouseBindus: [26, 30, 30, 26, 26, 30, 26, 30, 26, 27, 30, 30], // KT=157, Rem=180
+  };
+  const ramaKt = evaluateKendraTrikonaBalance(ramaSyntheticAv);
+  assert.strictEqual(ramaKt.kendraTrikonaTotal, 157);
+  assert.strictEqual(ramaKt.remainingTotal, 180);
+  assert.strictEqual(ramaKt.dominantGroup, "remaining");
+  assert.ok(ramaKt.archetypeTitle.includes("Strategic"));
+
+  const orthodoxSyntheticAv = {
+    ...av,
+    sarvaHouseBindus: [30, 26, 26, 30, 30, 26, 30, 26, 30, 30, 26, 27], // KT=180, Rem=157
+  };
+  const orthoKt = evaluateKendraTrikonaBalance(orthodoxSyntheticAv);
+  assert.strictEqual(orthoKt.kendraTrikonaTotal, 180);
+  assert.strictEqual(orthoKt.remainingTotal, 157);
+  assert.strictEqual(orthoKt.dominantGroup, "kendra_trikona");
+  assert.ok(orthoKt.archetypeTitle.includes("Orthodox"));
+
+  // 2. Bindu-Shunya (0-point) Alert Radar with synthetic natal collision
+  const moonNatalSign = natalEphem.planets.Moon.rashi.index;
+  const zeroMoonBindus = [...av.bav.Moon.rashiBindus];
+  zeroMoonBindus[moonNatalSign] = 0;
+  const zeroSyntheticAv = {
+    ...av,
+    bav: {
+      ...av.bav,
+      Moon: { ...av.bav.Moon, rashiBindus: zeroMoonBindus },
+    },
+  };
+  const zeroAlerts = evaluateZeroBinduAlerts(natalEphem, zeroSyntheticAv, transitEphem);
+  const moonCritical = zeroAlerts.find((a) => a.planetId === "Moon" && a.signIndex === moonNatalSign);
+  assert.ok(moonCritical, "Must detect 0-bindu natal Moon placement");
+  assert.strictEqual(moonCritical.severity, "Critical");
+  assert.strictEqual(moonCritical.isNatalOccupied, true);
+
+  // 3. 2-Step 8th vs Lagna Cross-Check + Nehru Status-vs-Freedom Rule
+  const shieldedAv = {
+    ...av,
+    sarvaHouseBindus: [24, 28, 28, 28, 28, 28, 28, 33, 28, 28, 28, 28], // SAV H8 (33) > H1 (24)
+    bav: {
+      ...av.bav,
+      Lagna: {
+        ...av.bav.Lagna,
+        houseBindus: [5, 4, 4, 4, 4, 4, 4, 3, 4, 4, 4, 5], // Lagna BAV H8 (3) <= H1 (5)
+      },
+    },
+  };
+  const shieldedRes = evaluateLagnaBavResilience(shieldedAv, null);
+  assert.strictEqual(shieldedRes.savEighthExceedsLagna, true);
+  assert.strictEqual(shieldedRes.lagnaBavEighthExceedsLagna, false);
+  assert.strictEqual(shieldedRes.resilienceStatus, "Shielded by Lagna BAV (Superficial SAV Spike Only)");
+
+  // Nehru pattern: Lagna BAV H1 = 2 while active Dasha lord has 5+ in H10
+  const nehruAv = {
+    ...av,
+    bav: {
+      ...av.bav,
+      Lagna: {
+        ...av.bav.Lagna,
+        houseBindus: [2, 4, 4, 4, 4, 4, 4, 5, 4, 5, 5, 4], // Lagna H1 = 2, H8 = 5
+      },
+      Moon: {
+        ...av.bav.Moon,
+        houseBindus: [4, 4, 4, 4, 4, 4, 4, 4, 4, 6, 4, 3], // H10 = 6
+      },
+    },
+    sarvaHouseBindus: [25, 28, 28, 28, 28, 28, 28, 31, 28, 28, 28, 28], // SAV H8 > H1 too
+  };
+  const nehruMd = evaluateDashaLordBav("Moon", natalEphem, nehruAv);
+  const nehruRes = evaluateLagnaBavResilience(nehruAv, nehruMd);
+  assert.strictEqual(nehruRes.statusVsFreedomTension, true, "Nehru status-vs-freedom tension must trigger");
+  assert.strictEqual(nehruRes.resilienceStatus, "Elevated Emotional & Vitality Stress Zone");
+  assert.ok(!/suicide/i.test(nehruRes.resilienceExplanation), "Must use safe non-fatalistic wellness wording");
+
+  // 4. Dasha 3-Pillar BAV (Classical + Rahu Dispositor Proxy)
+  const jupDasha = evaluateDashaLordBav("Jupiter", natalEphem, av);
+  assert.strictEqual(jupDasha.evaluatedViaDispositor, false);
+  assert.ok(jupDasha.ownPlacementBindus >= 0 && jupDasha.ownPlacementBindus <= 8);
+  assert.ok(jupDasha.tenthFromPlanetBindus >= 0 && jupDasha.tenthFromPlanetBindus <= 8);
+  assert.ok(jupDasha.ownedHouses.length === 2);
+
+  const rahuDasha = evaluateDashaLordBav("Rahu", natalEphem, av);
+  assert.strictEqual(rahuDasha.evaluatedViaDispositor, true);
+  assert.ok(rahuDasha.dispositorNote && rahuDasha.dispositorNote.includes("dispositor"));
+
+  // 5. Gochar enriched with SAV, BAV & Live Kakshya
+  const gochar = calculateGochar(natalEphem, transitEphem);
+  const satGochar = gochar.transits.find((t) => t.id === "Saturn");
+  const rahuGochar = gochar.transits.find((t) => t.id === "Rahu");
+  assert.ok(satGochar?.ashtakavargaTransit, "Saturn Gochar must include Ashtakavarga transit telemetry");
+  assert.strictEqual(
+    satGochar.ashtakavargaTransit.savBindus,
+    av.sarvaRashiBindus[satGochar.transitRashi],
+    "Transit SAV must match natal SAV in transit sign"
+  );
+  assert.strictEqual(
+    satGochar.ashtakavargaTransit.bavBindus,
+    av.bav.Saturn.rashiBindus[satGochar.transitRashi],
+    "Transit BAV must match Saturn BAV in transit sign"
+  );
+  assert.ok(KAKSHYA_LORDS_ORDER.includes(satGochar.ashtakavargaTransit.kakshya.lord));
+  assert.strictEqual(rahuGochar?.ashtakavargaTransit, undefined);
+
+  // 6. Personal BAV Muhurta & 14-Day Scanner
+  const muhurtaVivaha = evaluatePersonalBavMuhurta(natalEphem, transitDate, delhi, "Lahiri", "vivaha", av);
+  assert.strictEqual(muhurtaVivaha.karakaPlanet, "Venus");
+  assert.strictEqual(muhurtaVivaha.moonBavPass, muhurtaVivaha.moonBavBindus >= 5);
+  const scan14 = scanPersonalBavMuhurtaDates(natalEphem, transitDate, 14, delhi, "Lahiri", "businessOpening");
+  assert.strictEqual(scan14.scannedDays.length, 14);
+  assert.ok(scan14.scannedDays.every((d) => d.karakaPlanet === "Mercury"));
+  assert.ok(scan14.bestDates.every((d) => d.moonBavBindus >= 5));
+
+  // 7. Patel Live Transit Kakshya Bug Fix (Natal vs Transit Separation + All 7 Planets)
+  const patelLive = evaluatePatelAshtakavarga(natalEphem, transitEphem);
+  assert.strictEqual(patelLive.usesLiveTransit, true);
+  assert.ok(patelLive.planetKakshyas);
+  assert.strictEqual(Object.keys(patelLive.planetKakshyas).length, 7);
+  const expectedTransitMoonSign = Math.floor(
+    (((transitEphem.planets.Moon.siderealLongitude % 360) + 360) % 360) / 30
+  );
+  assert.strictEqual(patelLive.planetKakshyas.Moon.signIndex, expectedTransitMoonSign);
+  assert.ok(patelLive.masterPatelSynthesis.includes("Live Transit"));
+
+  // 8. Marriage Kakshya Analyzer & All 8 Dadwal Profiles
+  assert.strictEqual(Object.keys(MARRIAGE_KAKSHYA_PROFILES).length, 8);
+  assert.ok(MARRIAGE_KAKSHYA_PROFILES.Mars.archetype.includes("Two Commanders-in-Chief"));
+  assert.ok(MARRIAGE_KAKSHYA_PROFILES.Saturn.relationalDynamic.includes("coldness"));
+  const marriageRes = evaluateMarriageKakshya(natalEphem, new Date("2026-11-22T14:30:00Z"), delhi, "Lahiri");
+  assert.ok(marriageRes.vivahaLagna.kakshya.kakshyaNumber >= 1 && marriageRes.vivahaLagna.kakshya.kakshyaNumber <= 8);
+  assert.ok(marriageRes.marriageVenus.profile.archetype.length > 5);
+  assert.ok(marriageRes.marriageMoon.profile.archetype.length > 5);
+  assert.throws(() => evaluateMarriageKakshya(natalEphem, new Date("invalid"), delhi), /Invalid marriage date/);
+
+  // 9. Peak-Bindu Remedies + Master Report + Live-Now targetDate < birthDate Guard + Chatbot Dossier
+  const master = generateAshtakavargaPredictiveReport(natalEphem, transitEphem, birthDate, transitDate);
+  assert.strictEqual(master.allSevenPlanetDashaBav.length, 7);
+  assert.strictEqual(master.transitAshtakavarga.length, 7);
+  assert.ok(master.bavRemedies.length >= 1);
+
+  // Live-Now edge case: when currentDate ticks slightly ahead of memoized liveNow, activeDashas must still resolve!
+  const slightlyEarlierTarget = new Date(transitDate.getTime() - 5000);
+  const liveNowReport = generateAshtakavargaPredictiveReport(transitEphem, transitEphem, transitDate, slightlyEarlierTarget);
+  assert.ok(liveNowReport.activeDashas.mahadasha, "Live-Now mode must resolve active Mahadasha even if targetDate is slightly earlier than currentDate");
+  assert.ok(liveNowReport.activeDashas.antardasha, "Live-Now mode must resolve active Antardasha");
+  assert.ok(liveNowReport.activeDashas.pratyantardasha, "Live-Now mode must resolve active Pratyantardasha");
+  const moonRemedy = evaluateBavRemedies(natalEphem, zeroSyntheticAv, evaluateTransitAshtakavarga(natalEphem, transitEphem, zeroSyntheticAv));
+  assert.ok(moonRemedy.some((r) => r.planetId === "Moon" && r.mirrorOrAnchorPractice.includes("mirror")));
+
+  const dossier = buildAstroDossier(natalEphem, transitEphem, transitDate, "male", undefined, "all");
+  assert.ok(dossier.includes("7-Planet Bhinnashtakavarga (BAV) Bindus by Sign"), "Section 8 must include 7-planet BAV lines");
+  assert.ok(dossier.includes("97. BHARATIYA VIDYA BHAVAN (R.C. DADWAL) PREDICTIVE ASHTAKAVARGA"), "Dossier must include Section 97");
+});
+
+test("Phase 78: Manoj Kaushik (BVB) Ashtakavarga Secrets (4 Khandas, 7 SAV Pairings, Prastara Secrets, Rotated BAV Dasha, Sade Sati Moon BAV, Annual Jupiter & Shodhya Pinda Mod-27)", async () => {
+  const { calculateVedicEphemeris } = await import("../src/engine/ephemeris.ts");
+  const { calculateAshtakavarga } = await import("../src/engine/ashtakavarga.ts");
+  const { calculateGochar } = await import("../src/engine/gochar.ts");
+  const { buildAstroDossier } = await import("../src/engine/chatContext.ts");
+  const {
+    evaluateFourKhandas,
+    evaluatePrastaraSecrets,
+    evaluateHousePairComparisons,
+    evaluateRotatedBavDasha,
+    evaluateSadeSatiMoonBav,
+    evaluateAnnualAshtakavargaGrowth,
+    evaluateShodhyaPindaNakshatraTriggers,
+    generateAshtakavargaSecretsReport,
+  } = await import("../src/engine/ashtakavargaSecrets.ts");
+
+  const delhi = {
+    cityName: "New Delhi",
+    country: "India",
+    latitude: 28.6139,
+    longitude: 77.209,
+    elevation: 216,
+    timezoneOffsetHours: 5.5,
+  };
+  const birthDate = new Date("1990-05-14T04:15:00Z");
+  const transitDate = new Date("2026-12-11T09:30:00Z");
+  const natalEphem = calculateVedicEphemeris(birthDate, delhi, "Lahiri", "WholeSign", "Mean");
+  const transitEphem = calculateVedicEphemeris(transitDate, delhi, "Lahiri", "WholeSign", "Mean");
+  const av = calculateAshtakavarga(natalEphem);
+
+  // 1. Four Character Khandas (Bandhu, Sevaka, Poshaka, Ghataka; sum === 337; avg 84.25)
+  const khandas = evaluateFourKhandas(av);
+  assert.strictEqual(khandas.grandTotal, 337);
+  assert.strictEqual(khandas.averagePerKhanda, 84.25);
+  assert.strictEqual(khandas.khandas.length, 4);
+  const ghatakaSyntheticAv = {
+    ...av,
+    sarvaHouseBindus: [26, 27, 27, 34, 26, 27, 27, 32, 26, 27, 27, 31], // Bandhu=78, Sevaka=81, Poshaka=81, Ghataka=97
+  };
+  const ghKhanda = evaluateFourKhandas(ghatakaSyntheticAv);
+  assert.strictEqual(ghKhanda.grandTotal, 337);
+  assert.strictEqual(ghKhanda.dominantKhanda.id, "ghataka");
+  assert.strictEqual(ghKhanda.dominantKhanda.bindus, 97);
+
+  // 2. Planetary Prastara Secrets (Sun <4, Moon 6+ & 2.25d Kakshya, Mars/Jup OF vs FROM, Mercury H2)
+  const prastara = evaluatePrastaraSecrets(natalEphem, av, transitEphem, transitDate);
+  assert.strictEqual(prastara.sunImmunity.totalSunBindus, 48);
+  assert.strictEqual(prastara.sunImmunity.averagePerSign, 4);
+  assert.strictEqual(prastara.moonSecrets.moodSwingTimeline.length, 8);
+  assert.strictEqual(
+    prastara.moonSecrets.moodSwingTimeline.filter((s) => s.isCurrent).length,
+    1,
+    "Exactly one Moon Kakshya mood slot must be active"
+  );
+  assert.strictEqual(
+    prastara.mercurySpeech.contributingPlanets.length + prastara.mercurySpeech.missingContributors.length,
+    8
+  );
+  assert.strictEqual(
+    prastara.mercurySpeech.contributingPlanets.length,
+    prastara.mercurySpeech.mercuryH2Bindus,
+    "Contributing planets count must strictly equal Mercury H2 bindus"
+  );
+
+  // Synthetic Mars OF (6/8) vs FROM 4th (2/8) check
+  const marsSign = natalEphem.planets.Mars.rashi.index;
+  const mars4th = (marsSign + 3) % 12;
+  const customMarsBindus = [...av.bav.Mars.rashiBindus];
+  customMarsBindus[marsSign] = 6;
+  customMarsBindus[mars4th] = 2;
+  const marsPrastara = evaluatePrastaraSecrets(
+    natalEphem,
+    { ...av, bav: { ...av.bav, Mars: { ...av.bav.Mars, rashiBindus: customMarsBindus } } },
+    transitEphem,
+    transitDate
+  );
+  assert.strictEqual(marsPrastara.marsPropertyHappiness.ofStrong, true);
+  assert.strictEqual(marsPrastara.marsPropertyHappiness.fromStrong, false);
+  assert.ok(marsPrastara.marsPropertyHappiness.quadrantTitle.includes("Enjoyment Is Strained"));
+
+  // 3. All 7 House-to-House SAV Comparisons (including 1v8v4 Peace Shield & 4v10 Shop-in-House)
+  const pairs = evaluateHousePairComparisons(av);
+  assert.strictEqual(pairs.length, 7);
+  const shieldAv = {
+    ...av,
+    sarvaHouseBindus: [24, 31, 25, 33, 28, 24, 29, 31, 28, 24, 34, 26], // H1=24, H8=31, H4=33 (>=28 & >=H8), H10=24, H11=34
+  };
+  const shieldPairs = evaluateHousePairComparisons(shieldAv);
+  const p1v8v4 = shieldPairs.find((p) => p.id === "1v8v4");
+  const p4v10 = shieldPairs.find((p) => p.id === "4v10");
+  const p10v11 = shieldPairs.find((p) => p.id === "10v11");
+  assert.strictEqual(p1v8v4?.fourthNeutralizesFear, true, "High 4th house (33) must neutralize 8th-house fear (31)");
+  assert.ok(p4v10?.headline.includes("Shop in the House"));
+  assert.ok(p10v11?.headline.includes("High Income From Less Labor"));
+
+  // 4. Rotated BAV Dasha (>24 / >50% + Exalted/Vargottama Dignity Paradox)
+  const reportAll = generateAshtakavargaSecretsReport(natalEphem, transitEphem, birthDate, transitDate, av);
+  assert.strictEqual(reportAll.rotatedSevenPlanetDasha.length, 7);
+  for (const r of reportAll.rotatedSevenPlanetDasha) {
+    assert.strictEqual(
+      r.rotatedKendraTrikonaBindus + r.rotatedRemainingBindus,
+      r.planetTotalBindus,
+      `Rotated KT + Rem for ${r.dashaPlanet} must equal its total bindus`
+    );
+  }
+  // Synthetic Exalted Sun in Aries with weak rotated KT = 18/48 -> Paradox must trigger!
+  const exaltedSunEphem = {
+    ...natalEphem,
+    planets: {
+      ...natalEphem.planets,
+      Sun: { ...natalEphem.planets.Sun, siderealLongitude: 10, rashi: { ...natalEphem.planets.Sun.rashi, index: 0 } },
+    },
+  };
+  const weakRotSunAv = {
+    ...av,
+    bav: {
+      ...av.bav,
+      Sun: {
+        ...av.bav.Sun,
+        totalBindus: 48,
+        rashiBindus: [3, 5, 5, 3, 3, 5, 3, 5, 3, 3, 5, 5], // KT(0,3,4,6,8,9) = 18; Rem = 30
+      },
+    },
+  };
+  const paradoxSun = evaluateRotatedBavDasha("Sun", exaltedSunEphem, weakRotSunAv);
+  assert.strictEqual(paradoxSun.isExalted, true);
+  assert.strictEqual(paradoxSun.rotatedKendraTrikonaBindus, 18);
+  assert.strictEqual(paradoxSun.passesLiteral24, false);
+  assert.strictEqual(paradoxSun.passesHalfThreshold, false);
+  assert.strictEqual(paradoxSun.hasDignityParadox, true, "Exalted Sun with 18/48 rotated KT must flag dignity paradox");
+
+  // 5. Sade Sati Moon BAV (3 phases + attached to calculateGochar)
+  const gochar = calculateGochar(natalEphem, transitEphem);
+  assert.ok(gochar.sadeSati.moonBavSadeSati, "calculateGochar must attach 3-phase moonBavSadeSati");
+  assert.strictEqual(gochar.sadeSati.moonBavSadeSati.phases.length, 3);
+  const posMoonSign = natalEphem.planets.Moon.rashi.index;
+  const strongSadeMoonBindus = [...av.bav.Moon.rashiBindus];
+  strongSadeMoonBindus[(posMoonSign + 11) % 12] = 6;
+  strongSadeMoonBindus[posMoonSign] = 5;
+  strongSadeMoonBindus[(posMoonSign + 1) % 12] = 5;
+  const posSade = evaluateSadeSatiMoonBav(
+    natalEphem,
+    { ...av, bav: { ...av.bav, Moon: { ...av.bav.Moon, rashiBindus: strongSadeMoonBindus } } },
+    transitEphem
+  );
+  assert.strictEqual(posSade.totalMoonBavAcross3Phases, 16);
+  assert.strictEqual(posSade.overallSadeSatiQuality, "Rewarding / Positive Sade Sati");
+
+  // 6. Annual Progression + Live Jupiter Overlay
+  const annGrowth = evaluateAnnualAshtakavargaGrowth(natalEphem, birthDate, transitDate, transitEphem, av);
+  assert.ok(annGrowth.activeAnnualHouse >= 1 && annGrowth.activeAnnualHouse <= 12);
+  assert.strictEqual(annGrowth.activeHouseSavBindus, av.sarvaHouseBindus[annGrowth.activeAnnualHouse - 1]);
+  assert.ok(annGrowth.jupiterTransitBavBindus >= 0 && annGrowth.jupiterTransitBavBindus <= 8);
+
+  // 7. Shodhya Pinda Mod-27 Sensitive Nakshatra Triggers (including rem === 0 -> #27 Revati & Trines)
+  const realTriggers = evaluateShodhyaPindaNakshatraTriggers(natalEphem, transitEphem, av);
+  assert.strictEqual(realTriggers.length, 7);
+
+  // Synthetic check: Sun Pinda = 27, 9th from Sun Ekadhipatya reduced = 2 -> (27 * 2) % 27 === 0 -> #27 Revati, trines Ashlesha (#9) & Jyeshtha (#18)
+  const sunSign = natalEphem.planets.Sun.rashi.index;
+  const sun9thSign = (sunSign + 8) % 12;
+  const synEk = new Array(12).fill(0);
+  synEk[sun9thSign] = 2;
+  const fakePatel = {
+    shodhyaPindas: [
+      { planetName: "Sun", rawBindus: av.bav.Sun.rashiBindus, trikonaReducedBindus: synEk, ekadhipatyaReducedBindus: synEk, rashiPinda: 17, grahaPinda: 10, shodhyaPinda: 27, longevityAyurContributionYears: 3.9 },
+      { planetName: "Moon", rawBindus: av.bav.Moon.rashiBindus, trikonaReducedBindus: new Array(12).fill(0), ekadhipatyaReducedBindus: new Array(12).fill(0), rashiPinda: 20, grahaPinda: 10, shodhyaPinda: 30, longevityAyurContributionYears: 4.3 },
+    ],
+    sarvashtakaShodhyaPindaTotal: 57,
+    kakshyas: [],
+    vitalPlanetaryPindas: [],
+    masterPatelSynthesis: "",
+  };
+  const satRevatiTransit = {
+    ...transitEphem,
+    planets: {
+      ...transitEphem.planets,
+      Saturn: { ...transitEphem.planets.Saturn, siderealLongitude: 350 }, // Revati (#27, 346.67° - 360°)
+    },
+  };
+  const synTriggers = evaluateShodhyaPindaNakshatraTriggers(natalEphem, satRevatiTransit, av, fakePatel);
+  const sunTr = synTriggers.find((t) => t.planetId === "Sun");
+  const moonTr = synTriggers.find((t) => t.planetId === "Moon");
+  assert.strictEqual(sunTr?.primaryNakshatraNumber, 27, "Remainder 0 mod 27 must map to Nakshatra #27 (Revati)");
+  assert.strictEqual(sunTr?.primaryNakshatraName, "Revati");
+  assert.deepStrictEqual(sunTr?.trinalNakshatras.map((n) => n.number), [27, 9, 18]);
+  assert.strictEqual(sunTr?.isTriggeredNow, true, "Saturn transiting Revati must trigger active slow-transit hit");
+  assert.strictEqual(moonTr?.reducedToZero, true, "0 Ekadhipatya bindu must be reported cleanly as reducedToZero");
+
+  // 8. Chatbot Dossier Section 98
+  const dossier = buildAstroDossier(natalEphem, transitEphem, transitDate, "male", undefined, "all");
+  assert.ok(dossier.includes("98. MANOJ KAUSHIK (BVB) ASHTAKAVARGA SECRETS"), "Dossier must include Section 98");
+});

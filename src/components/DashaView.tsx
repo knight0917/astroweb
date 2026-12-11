@@ -30,6 +30,12 @@ import { generateKumbhaAquariusMasterReport } from "../engine/kumbhaAquariusRahu
 import { generateMeenaKalapurushaDrishtiMasterReport } from "../engine/meenaKalapurushaDrishti";
 import { generateUchhaNeechaAwarenessMasterReport } from "../engine/uchhaNeechaAwareness";
 import { generateRishiDrekkanaMasterReport } from "../engine/rishiDrekkanaAwareness";
+import { calculateAshtakavarga } from "../engine/ashtakavarga";
+import {
+  evaluateDashaLordBav,
+  evaluateLagnaBavResilience,
+} from "../engine/ashtakavargaPredictive";
+import { evaluateAnnualAshtakavargaGrowth } from "../engine/ashtakavargaSecrets";
 
 export default function DashaView() {
   const { ephemeris, currentDate, location, ayanamsha, houseSystem, nodeType } = useAstroStore();
@@ -50,6 +56,15 @@ export default function DashaView() {
   }, [birthDate, moonLon]);
 
   const active = dashaData.activeDasha;
+
+  const activeDashaBav = useMemo(() => {
+    if (!active) return null;
+    const av = calculateAshtakavarga(ephemeris);
+    const md = evaluateDashaLordBav(active.mahadasha.name, ephemeris, av);
+    const ad = evaluateDashaLordBav(active.antardasha.name, ephemeris, av);
+    const lagnaRes = evaluateLagnaBavResilience(av, md);
+    return { md, ad, lagnaRes };
+  }, [ephemeris, active]);
 
   // Auto-expand current active 6-level Dasha chain (MD -> AD -> PD -> SD -> PrD) on initial render
   React.useEffect(() => {
@@ -103,12 +118,17 @@ export default function DashaView() {
 
   const transitEphemeris = useMemo(() => {
     const needsTransit = [
-      "medhaj_gochara", "medhaj_arudha", "medhaj_baadhak", "medhaj_indu",
+      "annual_progression", "medhaj_gochara", "medhaj_arudha", "medhaj_baadhak", "medhaj_indu",
       "medhaj_nodal", "agni_lineage", "bhagya_secret_code", "uchha_neecha"
     ].includes(activeTab);
     if (!needsTransit) return null;
     return calculateVedicEphemeris(new Date(), location, ayanamsha, houseSystem, nodeType);
   }, [activeTab, location, ayanamsha, houseSystem, nodeType]);
+
+  const annualAshtakavargaOverlay = useMemo(() => {
+    if (activeTab !== "annual_progression") return null;
+    return evaluateAnnualAshtakavargaGrowth(ephemeris, birthDate, simulatedAge, transitEphemeris ?? undefined);
+  }, [activeTab, ephemeris, birthDate, simulatedAge, transitEphemeris]);
 
   const medhajReport = useMemo(() => {
     if (activeTab !== "medhaj_gochara" || !transitEphemeris) return null;
@@ -518,6 +538,39 @@ export default function DashaView() {
                   <span className="text-[9px] text-amber-300 font-mono block text-right">
                     {active.percentageCompleteMD}% Elapsed
                   </span>
+                  {activeDashaBav?.md && (
+                    <div className="pt-1.5 mt-1 border-t border-slate-800/80 flex flex-wrap items-center gap-1 text-[9px] font-mono">
+                      <span
+                        className={`px-1.5 py-0.5 rounded border font-bold ${
+                          activeDashaBav.md.ownPlacementPass
+                            ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40"
+                            : "bg-slate-900 text-slate-300 border-slate-700"
+                        }`}
+                      >
+                        BAV Own: {activeDashaBav.md.ownPlacementBindus}/8
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded border font-bold ${
+                          activeDashaBav.md.tenthFromPlanetPass
+                            ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40"
+                            : "bg-slate-900 text-slate-300 border-slate-700"
+                        }`}
+                      >
+                        10th: {activeDashaBav.md.tenthFromPlanetBindus}/8
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 border border-slate-700">
+                        Owned: {activeDashaBav.md.ownedHousesAverage}
+                      </span>
+                      {activeDashaBav.lagnaRes.statusVsFreedomTension && (
+                        <span
+                          className="px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-200 border border-amber-500/50 font-sans font-bold"
+                          title={activeDashaBav.lagnaRes.statusVsFreedomNote}
+                        >
+                          ⚠️ Lagna H1: {activeDashaBav.lagnaRes.lagnaBavHouse1}/8
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Level 2: Antardasha */}
@@ -545,6 +598,31 @@ export default function DashaView() {
                   <span className="text-[9px] text-purple-300 font-mono block text-right">
                     {active.percentageCompleteAD}% Elapsed
                   </span>
+                  {activeDashaBav?.ad && (
+                    <div className="pt-1.5 mt-1 border-t border-slate-800/80 flex flex-wrap items-center gap-1 text-[9px] font-mono">
+                      <span
+                        className={`px-1.5 py-0.5 rounded border font-bold ${
+                          activeDashaBav.ad.ownPlacementPass
+                            ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40"
+                            : "bg-slate-900 text-slate-300 border-slate-700"
+                        }`}
+                      >
+                        BAV Own: {activeDashaBav.ad.ownPlacementBindus}/8
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded border font-bold ${
+                          activeDashaBav.ad.tenthFromPlanetPass
+                            ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40"
+                            : "bg-slate-900 text-slate-300 border-slate-700"
+                        }`}
+                      >
+                        10th: {activeDashaBav.ad.tenthFromPlanetBindus}/8
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-slate-900 text-purple-300 border border-slate-700">
+                        {activeDashaBav.ad.pillarsPassed}/3 Pillars
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Level 3: Pratyantardasha */}
@@ -1142,6 +1220,30 @@ export default function DashaView() {
                 42nd Yr (Rahu Udaya)
               </button>
             </div>
+
+            {annualAshtakavargaOverlay && (
+              <div className="p-3 rounded-xl bg-indigo-950/35 border border-indigo-500/40 text-xs space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-indigo-300">
+                    ☸️ Ashtakavarga Annual Growth Overlay (Year {annualAshtakavargaOverlay.currentLifeYear} • House {annualAshtakavargaOverlay.activeAnnualHouse} + Live Jupiter)
+                  </span>
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-500/40">
+                    {annualAshtakavargaOverlay.growthRating}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2 font-mono text-[10px]">
+                  <span className={`px-2 py-0.5 rounded border ${annualAshtakavargaOverlay.isAnnualHouseStrong ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40" : "bg-amber-950/60 text-amber-300 border-amber-500/40"}`}>
+                    Annual H{annualAshtakavargaOverlay.activeAnnualHouse} SAV: {annualAshtakavargaOverlay.activeHouseSavBindus} {annualAshtakavargaOverlay.isAnnualHouseStrong ? "(≥28)" : "(<28)"}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-950 text-amber-300 border border-slate-700">
+                    Jupiter Transit: H{annualAshtakavargaOverlay.jupiterTransitHouse} ({annualAshtakavargaOverlay.jupiterTransitSignName}) • BAV {annualAshtakavargaOverlay.jupiterTransitBavBindus}/8 • SAV {annualAshtakavargaOverlay.jupiterTransitSignSav}
+                  </span>
+                  <span className={`px-2 py-0.5 rounded border ${annualAshtakavargaOverlay.jupiterAspectsOrOccupiesAnnualHouse ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40" : "bg-slate-900 text-slate-400 border-slate-700"}`}>
+                    {annualAshtakavargaOverlay.jupiterRelationLabel}
+                  </span>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* CARD 1: Paka Lagna (Operating Demeanor vs Core Identity) */}

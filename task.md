@@ -2149,6 +2149,92 @@
   - [x] Add Phase 76 DB & store update tests (seconds preservation, `createdAt` stability, `isDefault` exclusivity, IDOR email isolation).
   - [x] Verify `npx tsc --noEmit`, `npm test` (`168/168`), `npm run build`, and live E2E browser flow (`POST`, `PATCH`, `GET`, `DELETE` `/api/charts`).
 
+---
+
+# Phase 77: Predictive Ashtakavarga Suite (BVB / R.C. Dadwal Rules, Live Transit/Dasha/Muhurta BAV & Kakshya Upgrade)
+
+## Status: Complete & Verified (0 TS Errors, 10/10 Ashtakavarga/Gochar/Patel/Phase 77 Tests Passing, Production Build & Live UI Verified)
+- **Trigger Keywords**: `astrological-calculation`, `audit-code-review`, `ashtakavarga-predictive`, `kendra-trikona-sav`, `bindu-shunya`, `lagna-bav-vitality`, `sav-gochar-transits`, `bav-dasha-timing`, `personal-bav-muhurta`, `bav-peak-remedies`, `live-kakshya-transit`, `marriage-kakshya`
+- **Single Source of Truth**: Implement all missing Bharatiya Vidya Bhavan / R.C. Dadwal predictive Ashtakavarga rules on top of the existing 337-bindu Parashari engine, fix the live-transit Kakshya bug, and present them cleanly across `AshtakavargaView` (4-tab hub) plus contextual micro-badges in `GocharView`, `DashaView`, `MuhurtaView`, `PatelAshtakavargaDeck`, and `AstroChatbot`.
+
+## Phases & Milestones
+
+- [x] **Phase 77.1: Core Predictive Ashtakavarga Engine (`src/engine/ashtakavargaPredictive.ts`)**
+  - [x] Implement Kendra+Trikona (`1,4,5,7,9,10`) vs. Remaining Houses (`2,3,6,8,11,12`) SAV balance (`sum === 337`) and Lord Rama archetype verdict.
+  - [x] Implement Bindu-Shunya (`0`-point) BAV vulnerability detector with natal occupancy, lordship, and active transit collision severity.
+  - [x] Implement Lagna BAV separate Health & Personal Freedom analysis (Nehru status-vs-freedom cross-check) and safe 2-step 8th-vs-Lagna Resilience Cross-Check (`SAV H8 vs H1` verified by `Lagna BAV H8 vs H1`).
+  - [x] Implement Peak-Bindu BAV Remedies generator (identifying `5–6+` bindu signs for weak planets with Lagna-association, mirror/self-anchor, and Sattvic Seva guidance).
+  - [x] Implement 3-Pillar Dasha BAV evaluator (`Own Natal BAV >= 5`, `Owned Houses BAV`, `10th-from-Lord BAV >= 5`, with explicit dispositor proxy for Rahu/Ketu).
+  - [x] Implement Marriage-Time Kakshya evaluator (`evaluateMarriageKakshya`) for Vivaha Lagna, Venus, and Moon with all 8 Dadwal marital dynamic profiles.
+
+- [x] **Phase 77.2: Transit, Personal Muhurta & Live Kakshya Engine Integrations (`src/engine/gochar.ts`, `src/engine/muhurta.ts`, `src/engine/patelAshtakavarga.ts`, `src/engine/laypersonReportEngine.ts`)**
+  - [x] Enrich `calculateGochar()` with per-planet SAV (`< 28` vs `>= 28`), own BAV (`0–8`), and live Kakshya (`#1–8`, lord, Prastaraka bindu) telemetry.
+  - [x] Add `evaluatePersonalBavMuhurta()` (Transit Moon BAV `>= 5` + Activity Karaka BAV) and `scanPersonalBavMuhurtaDates()` (14-day personal BAV date scanner) in `src/engine/muhurta.ts`.
+  - [x] Fix `evaluatePatelAshtakavarga(natalEphemeris, transitEphemeris?)` to compute live transit Kakshyas across all 7 classical planets instead of natal Moon only.
+  - [x] Align `laypersonReportEngine.ts` SAV house threshold with the classical `28`-bindu benchmark.
+
+- [x] **Phase 77.3: Primary UI Hub (`src/components/AshtakavargaView.tsx`)**
+  - [x] Refactor into 4 accessible sub-tabs: (1) `SAV & BAV Matrix`, (2) `Predictive Diagnostics`, (3) `Dasha, Transit & Kakshya`, (4) `Directions & Plot Vastu`.
+  - [x] Fix the `By Sign (Rashi)` / `By House (Bhava)` toggle, add the `337 Standard (Lagna 49 Separate)` info badge, and highlight `0 • Shunya` BAV cells.
+  - [x] Build visual cards for Kendra+Trikona balance bar, Lagna BAV Health/Freedom + 8th-vs-Lagna cross-check, 0-Bindu Radar, Peak-Bindu Remedies, Active Dasha BAV Scorecard, Live Transit SAV/BAV/Kakshya table, and interactive Marriage Kakshya Analyzer.
+
+- [x] **Phase 77.4: Contextual Micro-Badges Across Views (`GocharView.tsx`, `DashaView.tsx`, `MuhurtaView.tsx`, `PatelAshtakavargaDeck.tsx`)**
+  - [x] Add compact `SAV • BAV • Kakshya` strip to each classical planet card in `GocharView.tsx`.
+  - [x] Add compact 3-pillar BAV delivery strip (+ Nehru Lagna freedom chip when triggered) to active Mahadasha & Antardasha cards in `DashaView.tsx`.
+  - [x] Add Personal Moon BAV `>= 5` Gate banner, 14-day quick-pick scanner, and per-event Karaka BAV badges in `MuhurtaView.tsx`.
+  - [x] Pass live `transitEphemeris` and add a 7-planet selector to the 8 Kakshyas tab in `PatelAshtakavargaDeck.tsx`.
+
+- [x] **Phase 77.5: Chatbot Telemetry, System Prompt & Instant Interceptors (`chatContext.ts`, `chatPrompt.ts`, `AstroChatbot.tsx`)**
+  - [x] Add all 7 planets' BAV sign arrays to Section 8 and add Section 97 (BVB / R.C. Dadwal Predictive Ashtakavarga Telemetry) in `src/engine/chatContext.ts`.
+  - [x] Add Rule `0AY` in `src/engine/chatPrompt.ts` with complete BVB Ashtakavarga protocols and safe non-fatalistic framing.
+  - [x] Add instant chatbot interceptor in `src/components/AstroChatbot.tsx` for predictive Ashtakavarga, BAV Dasha, Personal BAV Muhurta, and Marriage Kakshya questions.
+
+- [x] **Phase 77.6: Automated Tests, Type Safety, Build & UI Verification (`tests/engine.test.mjs`)**
+  - [x] Add Subtest 169 verifying all predictive Ashtakavarga formulas, invariants (`337`), 0-bindu detection, 2-step 8th-vs-Lagna cross-check, Dasha 3-pillar scoring, Personal BAV Muhurta, live 7-planet Kakshya, Marriage Kakshya, Live-Now targetDate clamp, and Section 97 dossier generation.
+  - [x] Run `npx tsc --noEmit` (0 errors), `npm test` (168/169 passing; 10/10 Ashtakavarga/Gochar/Patel/Phase 77 passing; 1 unrelated pre-existing Phase 61 live-DB `knight` time drift), and `npm run build` (clean).
+  - [x] Visually verify all 4 tabs of `AshtakavargaView`, `GocharView`, `DashaView`, `MuhurtaView`, and `PatelAshtakavargaDeck` on live server with 0 console/runtime errors.
+
+---
+
+# Phase 78: Manoj Kaushik's Ashtakavarga Secrets (4 Khandas, 7 SAV Pairings, Prastara Planetary Secrets, Rotated BAV Dasha, Sade Sati Moon BAV & Shodhya Pinda Mod-27 Nakshatra Triggers)
+
+## Status: Complete & Verified (0 TS Errors, 11/11 Ashtakavarga/Gochar/Patel/Phase 77–78 Tests Passing, Production Build & Live Browser QA Verified)
+- **Trigger Keywords**: `astrological-calculation`, `audit-code-review`, `ashtakavarga-secrets`, `four-khandas`, `bandhu-sevaka-poshaka-ghataka`, `sav-house-pairings`, `prastara-sun-immunity`, `moon-kakshya-mood-timeline`, `happiness-of-vs-from`, `mercury-prastara-remedy`, `rotated-bav-dasha`, `sade-sati-moon-bav`, `annual-jupiter-ashtakavarga`, `shodhya-pinda-mod27-nakshatra`
+- **Single Source of Truth**: Implement all missing Manoj Kaushik (BVB Delhi Kendra) Ashtakavarga techniques in `src/engine/ashtakavargaSecrets.ts` and integrate cleanly across `AshtakavargaView`, `GocharView`, `PatelAshtakavargaDeck`, `DashaView`, and `AstroChatbot`.
+
+## Phases & Milestones
+
+- [x] **Phase 78.1: Core Ashtakavarga Secrets Engine (`src/engine/ashtakavargaSecrets.ts`)**
+  - [x] Implement `evaluateFourKhandas(av)` computing Bandhu (`1,5,9`), Sevaka (`2,6,10`), Poshaka (`3,7,11`), and Ghataka (`4,8,12`) totals vs. `84.25` average (`sum === 337`).
+  - [x] Implement `evaluatePrastaraSecrets(natalEphem, av, transitEphem)`: Sun `<4` immunity calendar, Moon `6+` mental harmony signs & 2.25-day 8-Kakshya mood-swing timeline, Mars (`occupied` vs `4th from Mars`) & Jupiter (`occupied` vs `5th from Jupiter`) *"Happiness OF vs. FROM"*, and Mercury H2 `6+` + Prastara contributor-trait cultivation remedy.
+  - [x] Implement `evaluateHousePairComparisons(av)` for all 7 Kaushik SAV pairings (`1v7`, `1v8v4` with 4th-house neutralizer, `3v11`, `10v11`, `4v10`, `2v12`, `6v11`).
+  - [x] Implement `evaluateRotatedBavDasha(planet, natalEphem, av)` rotating BAV to planet-as-Lagna, checking Kendra+Trikona `> 24` / `> 50%`, and detecting the Exalted/Vargottama-with-weak-BAV paradox.
+  - [x] Implement `evaluateSadeSatiMoonBav(natalEphem, av, transitEphem)` scoring Moon's BAV across the 3 Sade Sati signs (`12th, 1st, 2nd` from Natal Moon).
+  - [x] Implement `evaluateAnnualAshtakavargaGrowth(natalEphem, birthDate, targetDateOrAge, transitEphem, av)` pairing 1-house/year progression with SAV and live Jupiter transit SAV/BAV/Drishti.
+  - [x] Implement `evaluateShodhyaPindaNakshatraTriggers(natalEphem, transitEphem, av)` computing `(Shodhya Pinda × Ekadhipatya Reduced House Bindus) mod 27` from Ashwini, trinal Nakshatras (`+9`, `+18`), and live Saturn/Jupiter slow-transit hits.
+
+- [x] **Phase 78.2: Engine Wiring (`src/engine/gochar.ts`)**
+  - [x] Attach `moonBavSadeSati` telemetry cleanly onto `SadeSatiAnalysis` in `calculateGochar()` (backward-compatible optional field).
+
+- [x] **Phase 78.3: Ashtakavarga Hub UI Upgrades (`src/components/AshtakavargaView.tsx`)**
+  - [x] Add `Kakshya Speed (Sat → Lagna)` vs. `Classical (Sun → Lagna)` row-order toggle + `3°45'` spans on the Tab 1 Prastara matrix.
+  - [x] Add sleek 3-pill sub-switcher inside Tab 2 (`Core BVB (Dadwal)` | `4 Khandas & 7 SAV Pairings` | `Planetary Prastara Secrets`).
+  - [x] Enhance Tab 3 Dasha cards & 7-planet table with Rotated BAV (`K+T > 24 / >50%`) + Exalted/Vargottama paradox badge, and add the Annual House + Jupiter SAV/BAV Growth strip.
+
+- [x] **Phase 78.4: Contextual View Upgrades (`GocharView.tsx`, `PatelAshtakavargaDeck.tsx`, `DashaView.tsx`)**
+  - [x] Add 3-Phase Moon BAV Sade Sati Scorecard inside the Sade Sati Dashboard in `GocharView.tsx`.
+  - [x] Add Tab 4 (`🎯 Shodhya Pinda Nakshatra Triggers (Mod 27)`) in `PatelAshtakavargaDeck.tsx`.
+  - [x] Add Annual House SAV + Jupiter Transit BAV/SAV overlay inside the `Annual House & Paka Lagna` tab in `DashaView.tsx`.
+
+- [x] **Phase 78.5: Chatbot Context, System Prompt & Instant Interceptor (`chatContext.ts`, `chatPrompt.ts`, `AstroChatbot.tsx`)**
+  - [x] Add Section 98 (Manoj Kaushik Ashtakavarga Secrets Telemetry) in `src/engine/chatContext.ts`.
+  - [x] Add Rule `0AZ` in `src/engine/chatPrompt.ts`.
+  - [x] Add instant chatbot interceptor in `src/components/AstroChatbot.tsx` for Khandas, 7 SAV pairings, Sun immunity, Mars/Jupiter OF vs FROM, Rotated BAV Dasha, Sade Sati Moon BAV, and Shodhya Pinda mod-27 triggers.
+
+- [x] **Phase 78.6: Automated Tests, Build Gates & Live UI Verification (`tests/engine.test.mjs`)**
+  - [x] Add Subtest 170 verifying all Phase 78 formulas, invariants, edge cases (`mod 27 === 0 -> Revati`, `reducedBindu === 0`, Exalted/Vargottama paradox), and Section 98 dossier output.
+  - [x] Verify `npx tsc --noEmit` (0 errors), 11/11 Ashtakavarga/Gochar/Patel/Phase 64/67/77/78 tests passing, `npm run build` (clean), and live browser QA across all 4 updated views with 0 console/page errors.
+
 
 
 

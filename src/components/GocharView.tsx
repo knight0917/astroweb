@@ -182,6 +182,75 @@ export default function GocharView() {
             </div>
           </div>
 
+          {/* Moon BAV 3-Phase Sade Sati Scorecard (Manoj Kaushik BVB Principle) */}
+          {gochar.sadeSati.moonBavSadeSati && (
+            <div className="p-3 rounded-xl bg-slate-950/85 border border-cyan-500/35 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-black uppercase tracking-wider text-cyan-300 text-[11px]">
+                  🌙 Sade Sati Modulated by Moon&apos;s BAV (3-Phase Quality Audit)
+                </span>
+                <span
+                  className={`text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full border ${
+                    gochar.sadeSati.moonBavSadeSati.overallSadeSatiQuality.includes("Rewarding")
+                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                      : gochar.sadeSati.moonBavSadeSati.overallSadeSatiQuality.includes("Mixed")
+                      ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                      : "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                  }`}
+                >
+                  {gochar.sadeSati.moonBavSadeSati.overallSadeSatiQuality} (
+                  {gochar.sadeSati.moonBavSadeSati.totalMoonBavAcross3Phases}/24 Moon BAV)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-[10.5px]">
+                {gochar.sadeSati.moonBavSadeSati.phases.map((ph) => (
+                  <div
+                    key={ph.phase}
+                    className={`p-2.5 rounded-lg border space-y-1 ${
+                      ph.isActiveNow
+                        ? "bg-cyan-950/45 border-cyan-400/70 ring-1 ring-cyan-400/40"
+                        : "bg-slate-900/80 border-slate-800"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-sans font-bold text-slate-200 text-[10px]">
+                        {ph.phase === "rising" ? "1. Rising (12th)" : ph.phase === "peak" ? "2. Peak (1st)" : "3. Setting (2nd)"}
+                      </span>
+                      {ph.isActiveNow && (
+                        <span className="text-[8.5px] px-1.5 py-0.2 rounded bg-cyan-500 text-slate-950 font-black">
+                          ACTIVE
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-slate-300">
+                      {ph.signName} • Moon BAV:{" "}
+                      <strong
+                        className={
+                          ph.moonBavBindus >= 5
+                            ? "text-emerald-300"
+                            : ph.moonBavBindus === 4
+                            ? "text-amber-300"
+                            : "text-rose-300"
+                        }
+                      >
+                        {ph.moonBavBindus}/8
+                      </strong>
+                    </div>
+                    <div className="text-[9.5px] text-slate-400">
+                      Saturn BAV: {ph.saturnBavBindus}/8 • SAV: {ph.savBindus}
+                    </div>
+                    <div className="text-[9.5px] font-sans font-semibold text-cyan-200">{ph.phaseOutlook}</div>
+                  </div>
+                ))}
+              </div>
+
+              <p className="text-[11px] text-slate-300 leading-relaxed">
+                {gochar.sadeSati.moonBavSadeSati.verdict}
+              </p>
+            </div>
+          )}
+
           {/* Remedies Box */}
           <div className="p-2.5 rounded-xl bg-slate-950/60 border border-blue-500/30 text-xs space-y-1">
             <span className="font-bold text-blue-300 block text-[11px]">
@@ -444,6 +513,43 @@ export default function GocharView() {
                   <span>Transit: {t.transitRashiName} ({t.transitDegree.toFixed(1)}°)</span>
                   <span className="text-amber-300 font-bold">House {t.transitHouseFromMoon} from Moon</span>
                 </div>
+
+                {t.ashtakavargaTransit && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[9.5px] font-mono pt-0.5">
+                    <span
+                      className={`px-1.5 py-0.5 rounded border font-bold ${
+                        t.ashtakavargaTransit.isSavAbove28
+                          ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40"
+                          : "bg-rose-950/60 text-rose-300 border-rose-500/40"
+                      }`}
+                    >
+                      SAV: {t.ashtakavargaTransit.savBindus} {t.ashtakavargaTransit.isSavAbove28 ? "(≥28)" : "(<28 Drag)"}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded border font-bold ${
+                        t.ashtakavargaTransit.bavBindus === 0
+                          ? "bg-rose-900/80 text-rose-200 border-rose-500"
+                          : t.ashtakavargaTransit.bavBindus >= 5
+                          ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40"
+                          : t.ashtakavargaTransit.bavBindus === 4
+                          ? "bg-amber-950/60 text-amber-300 border-amber-500/40"
+                          : "bg-rose-950/50 text-rose-300 border-rose-500/30"
+                      }`}
+                    >
+                      BAV: {t.ashtakavargaTransit.bavBindus}/8{t.ashtakavargaTransit.bavBindus === 0 ? " SHUNYA" : ""}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded border ${
+                        t.ashtakavargaTransit.kakshyaHasBindu
+                          ? "bg-cyan-950/50 text-cyan-300 border-cyan-500/40"
+                          : "bg-slate-900 text-slate-400 border-slate-700"
+                      }`}
+                    >
+                      K#{t.ashtakavargaTransit.kakshya.kakshyaNumber} {t.ashtakavargaTransit.kakshya.lord}{" "}
+                      {t.ashtakavargaTransit.kakshyaHasBindu ? "✓" : "✕"}
+                    </span>
+                  </div>
+                )}
 
                 <p className="text-[10.5px] text-slate-400 leading-relaxed">
                   {t.effectsSummary}

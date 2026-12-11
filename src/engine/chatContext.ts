@@ -11,7 +11,14 @@ import { calculateVimshottariDasha, formatChatbotSixLevelSchedule } from "./dash
 import { calculateGochar } from "./gochar";
 import { calculateShodashavargaChart } from "./shodashavarga";
 import { calculateShadbala } from "./shadbala";
-import { calculateAshtakavarga } from "./ashtakavarga";
+import {
+  CLASSICAL_SEVEN_PLANETS,
+  generateAshtakavargaPredictiveReport,
+} from "./ashtakavargaPredictive";
+import {
+  evaluateRotatedBavDasha,
+  generateAshtakavargaSecretsReport,
+} from "./ashtakavargaSecrets";
 import { calculateJaiminiKarakas, calculateArudhaPadas, analyzeKarakamsha, calculateArgala } from "./jaimini";
 import { evaluateRamanYogas } from "./ramanYogas";
 import { mapYogaActivationTimeline } from "./yogaActivation";
@@ -82,7 +89,7 @@ import { calculateSamirTripathiPanchang, calculatePersonalPanchangaAlignment } f
 import { generateNakshatraActivationSummary } from "./nakshatraActivation";
 import { calculateVedicEphemeris } from "./ephemeris";
 import { calculatePredictiveDecisionGates } from "./predictiveDecisionGates";
-import { calculateDayMuhurta } from "./muhurta";
+import { calculateDayMuhurta, evaluatePersonalBavMuhurta } from "./muhurta";
 import { generateAnnualActivationMasterSummary } from "./annualHouseProgression";
 import { generateMedhajGocharaMasterReport } from "./medhajGochara";
 import { generateMedhajActivationMasterReport } from "./medhajActivation";
@@ -311,19 +318,126 @@ export function buildAstroDossier(
     ].join("\n");
   } catch (_) {}
 
-  // 8. Ashtakavarga SAV Points
+  // 8. Ashtakavarga SAV Points + 7-Planet BAV + BVB / R.C. Dadwal Predictive Telemetry + Manoj Kaushik Secrets
   let ashtakavargaSummary = "";
+  let bvbAshtakavargaPredictiveSummary = "";
+  let kaushikAshtakavargaSecretsSummary = "";
   let ashtakavargaResult: any = null;
   try {
-    const av = calculateAshtakavarga(natalEphemeris);
+    const pred = generateAshtakavargaPredictiveReport(
+      natalEphemeris,
+      transitEphemeris,
+      birthDate,
+      evaluationDate
+    );
+    const av = pred.av;
     ashtakavargaResult = av;
+
+    const sevenPlanetBavLines = CLASSICAL_SEVEN_PLANETS.map((pId) => {
+      const detail = av.bav[pId];
+      if (!detail) return "";
+      const signStr = RASHI_NAMES.map((r, idx) => `${r.englishName.slice(0, 3)}:${detail.rashiBindus[idx]}`).join(" ");
+      return `  - ${pId} BAV (${detail.totalBindus}): ${signStr}`;
+    }).filter(Boolean);
+
+    const todayPersonalMuhurta = evaluatePersonalBavMuhurta(
+      natalEphemeris,
+      evaluationDate,
+      location,
+      natalEphemeris.ayanamshaType,
+      "generalAuspicious",
+      av
+    );
+
     ashtakavargaSummary = [
-      "SAV Points in Houses (337 Total) -> 1st (Tanu): " + av.sarvaHouseBindus[0] + ", 2nd (Dhana): " + av.sarvaHouseBindus[1] + ", 3rd (Sahaja): " + av.sarvaHouseBindus[2] + ", 4th (Sukha): " + av.sarvaHouseBindus[3] + ", 5th (Putra): " + av.sarvaHouseBindus[4] + ", 6th (Roga): " + av.sarvaHouseBindus[5] + ", 7th (Kalatra): " + av.sarvaHouseBindus[6] + ", 8th (Ayu): " + av.sarvaHouseBindus[7] + ", 9th (Bhagya): " + av.sarvaHouseBindus[8] + ", 10th (Karma): " + av.sarvaHouseBindus[9] + ", 11th (Labha): " + av.sarvaHouseBindus[10] + ", 12th (Vyaya): " + av.sarvaHouseBindus[11],
+      "SAV Points in Houses (Strict 337 Parashari Total; Lagna 49 Kept Separate) -> 1st (Tanu): " + av.sarvaHouseBindus[0] + ", 2nd (Dhana): " + av.sarvaHouseBindus[1] + ", 3rd (Sahaja): " + av.sarvaHouseBindus[2] + ", 4th (Sukha): " + av.sarvaHouseBindus[3] + ", 5th (Putra): " + av.sarvaHouseBindus[4] + ", 6th (Roga): " + av.sarvaHouseBindus[5] + ", 7th (Kalatra): " + av.sarvaHouseBindus[6] + ", 8th (Ayu): " + av.sarvaHouseBindus[7] + ", 9th (Bhagya): " + av.sarvaHouseBindus[8] + ", 10th (Karma): " + av.sarvaHouseBindus[9] + ", 11th (Labha): " + av.sarvaHouseBindus[10] + ", 12th (Vyaya): " + av.sarvaHouseBindus[11],
+      "- **7-Planet Bhinnashtakavarga (BAV) Bindus by Sign:**",
+      ...sevenPlanetBavLines,
       av.bav.Lagna ? `- **Ascendant (Lagna) Bhinnashtakavarga (49 Bindus) by Sign:** ${RASHI_NAMES.map((r, idx) => `${r.englishName}: ${av.bav.Lagna.rashiBindus[idx]}`).join(", ")}` : "",
       av.lagnaPlotPurchase ? `- **Lagna BAV 4-Direction Plot & Land Purchase Totals:** ${av.lagnaPlotPurchase.directionalRankings.map((d) => `${d.direction} (${d.sanskritName} • ${d.element} • Houses ${d.houses.join("-")}): **${d.bindus} Bindus** (${d.percentage}% • ${d.status})`).join(" | ")}` : "",
       av.lagnaPlotPurchase ? `- **🏡 Best Direction to Buy Plot / Land / Property:** **${av.lagnaPlotPurchase.bestDirection} (${av.lagnaPlotPurchase.sanskritName} / ${av.lagnaPlotPurchase.hindiName})** with **${av.lagnaPlotPurchase.bestBindus} Bindus** (${av.lagnaPlotPurchase.percentage}% • Rashis: ${av.lagnaPlotPurchase.rashiNames.join(", ")})` : "",
       av.lagnaPlotPurchase ? `- **Plot Purchase Verdict:** ${av.lagnaPlotPurchase.plotPurchaseRecommendation}` : "",
       av.lagnaPlotPurchase ? `- **Vastu & Bhumi Guidance:** ${av.lagnaPlotPurchase.directionalRankings[0]?.vastuGuidelines.join(" • ") || ""}` : "",
+    ].filter(Boolean).join("\n");
+
+    const kt = pred.kendraTrikonaBalance;
+    const lr = pred.lagnaResilience;
+    const mdBav = pred.activeDashas.mahadasha;
+    const adBav = pred.activeDashas.antardasha;
+    const zeroStr =
+      pred.zeroBinduAlerts.length > 0
+        ? pred.zeroBinduAlerts
+            .slice(0, 8)
+            .map((a) => `${a.planetId} 0-pts in H${a.houseNumber} (${a.signName}) [${a.severity}: ${a.collisionTags.join("/")}]`)
+            .join(" | ")
+        : "None (all 7 planets hold >=1 bindu across all 12 signs)";
+    const transitAvStr = pred.transitAshtakavarga
+      .map(
+        (t) =>
+          `${t.planetId} H${t.transitHouseFromLagna} (${t.transitSignName}): SAV ${t.savBindus} (${t.isSavAbove28 ? ">=28" : "<28"}), BAV ${t.bavBindus}/8, K#${t.kakshya.kakshyaNumber} ${t.kakshya.lord} (${t.kakshyaHasBindu ? "Bindu 1" : "Bindu 0"})`
+      )
+      .join(" | ");
+    const remedyStr = pred.bavRemedies
+      .slice(0, 4)
+      .map((r) => `${r.planetId} -> Peak ${r.primaryPeakSignName} (${r.primaryPeakBindus}/8): ${r.sevaRecommendation}`)
+      .join(" | ");
+
+    bvbAshtakavargaPredictiveSummary = [
+      `- **SAV 337 Standard (North vs. South Dispute):** ${lr.northSouthDisputeNote}`,
+      `- **Kendra+Trikona (1,4,5,7,9,10) vs. Remaining (2,3,6,8,11,12) Balance:** **${kt.kendraTrikonaTotal}** vs. **${kt.remainingTotal}** (Total ${kt.grandTotal}) -> **${kt.archetypeTitle}**`,
+      `- **Lagna BAV Health & Personal Freedom (Nehru Rule):** Lagna BAV H1 = **${lr.lagnaBavHouse1}/8** (${lr.vitalityFreedomTier}) • ${lr.statusVsFreedomNote}`,
+      `- **8th House vs. Lagna Resilience Cross-Check:** SAV H1 (${lr.savHouse1}) vs H8 (${lr.savHouse8}) | Lagna BAV H1 (${lr.lagnaBavHouse1}) vs H8 (${lr.lagnaBavHouse8}) -> **${lr.resilienceStatus}**`,
+      `- **Bindu-Shunya (0-Point) BAV Alerts:** ${zeroStr}`,
+      mdBav
+        ? `- **Active Mahadasha BAV (${mdBav.dashaPlanet}${mdBav.evaluatedViaDispositor ? ` via ${mdBav.bavPlanetUsed}` : ""}):** Own ${mdBav.ownPlacementBindus}/8 | Owned Avg ${mdBav.ownedHousesAverage}/8 | 10th-from-Lord ${mdBav.tenthFromPlanetBindus}/8 (H${mdBav.tenthFromPlanetHouseFromLagna}) | H10-from-Lagna ${mdBav.tenthHouseFromLagnaBindus}/8 -> **${mdBav.deliveryTier}** (${mdBav.pillarsPassed}/3)`
+        : "",
+      adBav
+        ? `- **Active Antardasha BAV (${adBav.dashaPlanet}${adBav.evaluatedViaDispositor ? ` via ${adBav.bavPlanetUsed}` : ""}):** Own ${adBav.ownPlacementBindus}/8 | Owned Avg ${adBav.ownedHousesAverage}/8 | 10th-from-Lord ${adBav.tenthFromPlanetBindus}/8 -> **${adBav.deliveryTier}** (${adBav.pillarsPassed}/3)`
+        : "",
+      `- **Live Transit SAV / BAV / Live Kakshya:** ${transitAvStr}`,
+      `- **Today's Personal BAV Muhurta Gate (${todayPersonalMuhurta.dateIso}):** Transit Moon in ${todayPersonalMuhurta.transitMoonSignName} = **${todayPersonalMuhurta.moonBavBindus}/8 BAV** (${todayPersonalMuhurta.moonBavPass ? "PASS >=5" : "CAUTION <5"}) | SAV ${todayPersonalMuhurta.moonSavBindus} | ${todayPersonalMuhurta.karakaPlanet} BAV ${todayPersonalMuhurta.karakaBavBindus}/8 -> **${todayPersonalMuhurta.personalStatus}**`,
+      `- **Peak-Bindu BAV Remedies:** ${remedyStr}`,
+    ].filter(Boolean).join("\n");
+
+    const secrets = generateAshtakavargaSecretsReport(
+      natalEphemeris,
+      transitEphemeris,
+      birthDate,
+      evaluationDate,
+      av
+    );
+    const fk = secrets.fourKhandas;
+    const ps = secrets.prastaraSecrets;
+    const ss = secrets.sadeSatiMoonBav;
+    const ag = secrets.annualGrowth;
+    const activeRotMd = mdBav ? evaluateRotatedBavDasha(mdBav.dashaPlanet, natalEphemeris, av) : null;
+    const pairsStr = secrets.housePairComparisons
+      .map((p) => `${p.id}: ${p.headline}`)
+      .join(" | ");
+    const mod27Str = secrets.shodhyaPindaTriggers
+      .map(
+        (t) =>
+          `${t.planetId} (${t.houseFromPlanet}th): ${
+            t.primaryNakshatraName
+              ? `#${t.primaryNakshatraNumber} ${t.primaryNakshatraName} [Trines: ${t.trinalNakshatras.map((x) => x.name).join("/")}]${t.isTriggeredNow ? ` 🔥ACTIVE: ${t.activeSlowTransitHits.join(", ")}` : ""}`
+              : `Reduced to 0 (${t.rawFallbackReference || "no raw fallback"})`
+          }`
+      )
+      .join(" | ");
+
+    kaushikAshtakavargaSecretsSummary = [
+      `- **Four Character Khandas (Avg 84.25/337):** ${fk.khandas.map((k) => `${k.name} (${k.houses.join("-")})=${k.bindus}`).join(" | ")} -> ${fk.synthesis}`,
+      `- **Seven SAV House-to-House Pairings:** ${pairsStr}`,
+      `- **Sun Immunity (<4 Bindus):** ${ps.sunImmunity.currentStatusLabel} | Low-immunity signs: ${ps.sunImmunity.lowImmunityWindows.map((w) => `${w.signName}(${w.bindus})`).join(", ") || "None"}`,
+      `- **Moon 6+ Harmony & Live Kakshya Mood:** ${ps.moonSecrets.compatibilitySummary} | Active Moon Kakshya #${ps.moonSecrets.activeMoodSlot.kakshyaNumber} (${ps.moonSecrets.activeMoodSlot.lord}): **${ps.moonSecrets.activeMoodSlot.actionCue}**`,
+      `- **Happiness OF vs. FROM:** Mars Property (OF ${ps.marsPropertyHappiness.ofBindus}/8 vs FROM 4th ${ps.marsPropertyHappiness.fromBindus}/8 -> ${ps.marsPropertyHappiness.quadrantTitle}) | Jupiter Progeny (OF ${ps.jupiterProgenyHappiness.ofBindus}/8 vs FROM 5th ${ps.jupiterProgenyHappiness.fromBindus}/8 -> ${ps.jupiterProgenyHappiness.quadrantTitle})`,
+      `- **Mercury Speech (H2 ${ps.mercurySpeech.secondHouseSignName} = ${ps.mercurySpeech.mercuryH2Bindus}/8):** ${ps.mercurySpeech.eloquenceTier} | Contributors to cultivate: ${ps.mercurySpeech.contributingPlanets.map((c) => c.lord).join(", ") || "None"}`,
+      activeRotMd
+        ? `- **Rotated BAV Active Mahadasha (${activeRotMd.dashaPlanet}):** K+T from Planet = **${activeRotMd.rotatedKendraTrikonaBindus}/${activeRotMd.planetTotalBindus} (${activeRotMd.rotatedPercent}%, ${activeRotMd.passesLiteral24 ? ">24" : "<=24"})**${activeRotMd.hasDignityParadox ? ` | ⚠️ ${activeRotMd.paradoxNote}` : ""}`
+        : "",
+      `- **Sade Sati Moon BAV (3 Phases):** ${ss.overallSadeSatiQuality} (${ss.totalMoonBavAcross3Phases}/24) -> ${ss.phases.map((p) => `${p.phase} ${p.signName}:${p.moonBavBindus}/8`).join(" | ")}`,
+      `- **Annual House + Live Jupiter Overlay:** ${ag.synthesis} -> **${ag.growthRating}**`,
+      `- **Shodhya Pinda Mod-27 Sensitive Nakshatras:** ${mod27Str}`,
     ].filter(Boolean).join("\n");
   } catch (_) {}
 
@@ -1542,7 +1656,7 @@ export function buildAstroDossier(
   let patelAshtakavargaSummary = "";
   if (isAll) {
   try {
-    const pa = evaluatePatelAshtakavarga(natalEphemeris);
+    const pa = evaluatePatelAshtakavarga(natalEphemeris, transitEphemeris);
     const pindasStr = pa.shodhyaPindas.map((p) => `  - **${p.planetName}:** **${p.shodhyaPinda} Shodhya Pinda** (Rashi: ${p.rashiPinda}, Graha: ${p.grahaPinda}) -> ~${p.longevityAyurContributionYears} Ayur Units`).join("\n");
     const activeKakshya = pa.kakshyas.find((k) => k.currentTransitingPlanets.length > 0) || pa.kakshyas[0];
 
@@ -2530,7 +2644,13 @@ export function buildAstroDossier(
       uchhaNeechaAwarenessSummary,
       "",
       "#### 🧘 96. THREE RISHIS MODALITY, SACRED LINEAGE DEITIES & SIGN LORD BLIND SPOTS DOSSIER (SESSIONS 93, 94 & 95):",
-      rishiDrekkanaSummary
+      rishiDrekkanaSummary,
+      "",
+      "#### ☸️ 97. BHARATIYA VIDYA BHAVAN (R.C. DADWAL) PREDICTIVE ASHTAKAVARGA, BAV DASHA/TRANSIT/MUHURTA & LAGNA RESILIENCE DOSSIER:",
+      bvbAshtakavargaPredictiveSummary,
+      "",
+      "#### ✨ 98. MANOJ KAUSHIK (BVB) ASHTAKAVARGA SECRETS — 4 KHANDAS, 7 SAV PAIRINGS, PRASTARA SECRETS, ROTATED BAV DASHA, SADE SATI MOON BAV & SHODHYA PINDA MOD-27 NAKSHATRA TRIGGERS:",
+      kaushikAshtakavargaSecretsSummary
     );
   } else if (intent === "marriage") {
     lines.push(
@@ -2701,7 +2821,13 @@ export function buildAstroDossier(
       uchhaNeechaAwarenessSummary,
       "",
       "#### 🧘 96. THREE RISHIS MODALITY, SACRED LINEAGE DEITIES & SIGN LORD BLIND SPOTS DOSSIER (SESSIONS 93, 94 & 95):",
-      rishiDrekkanaSummary
+      rishiDrekkanaSummary,
+      "",
+      "#### ☸️ 97. BHARATIYA VIDYA BHAVAN (R.C. DADWAL) PREDICTIVE ASHTAKAVARGA, BAV DASHA/TRANSIT/MUHURTA & LAGNA RESILIENCE DOSSIER:",
+      bvbAshtakavargaPredictiveSummary,
+      "",
+      "#### ✨ 98. MANOJ KAUSHIK (BVB) ASHTAKAVARGA SECRETS — 4 KHANDAS, 7 SAV PAIRINGS, PRASTARA SECRETS, ROTATED BAV DASHA, SADE SATI MOON BAV & SHODHYA PINDA MOD-27 NAKSHATRA TRIGGERS:",
+      kaushikAshtakavargaSecretsSummary
     );
   } else {
     // INTENT === "all": FULL 70 SECTIONS ENCYCLOPEDIC DOSSIER
@@ -2952,7 +3078,13 @@ export function buildAstroDossier(
       uchhaNeechaAwarenessSummary,
       "",
       "#### 🧘 96. THREE RISHIS MODALITY, SACRED LINEAGE DEITIES & SIGN LORD BLIND SPOTS DOSSIER (SESSIONS 93, 94 & 95):",
-      rishiDrekkanaSummary
+      rishiDrekkanaSummary,
+      "",
+      "#### ☸️ 97. BHARATIYA VIDYA BHAVAN (R.C. DADWAL) PREDICTIVE ASHTAKAVARGA, BAV DASHA/TRANSIT/MUHURTA & LAGNA RESILIENCE DOSSIER:",
+      bvbAshtakavargaPredictiveSummary,
+      "",
+      "#### ✨ 98. MANOJ KAUSHIK (BVB) ASHTAKAVARGA SECRETS — 4 KHANDAS, 7 SAV PAIRINGS, PRASTARA SECRETS, ROTATED BAV DASHA, SADE SATI MOON BAV & SHODHYA PINDA MOD-27 NAKSHATRA TRIGGERS:",
+      kaushikAshtakavargaSecretsSummary
     );
   }
 

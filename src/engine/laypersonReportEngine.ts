@@ -1099,17 +1099,17 @@ Your conscious life mission and outer vitality are powered by the ${sunRashi} Su
     } Navamsha (Karakamsha), your soul finds its highest fulfillment when balancing practical worldly achievements with conscious inner integrity.`,
   };
 
-  // 4. Ashtakavarga Energy Matrix & Functional Directions
+  // 4. Ashtakavarga Energy Matrix & Functional Directions (Classical 28-Bindu Baseline)
   const houseScores = ashtakavarga.sarvaHouseBindus.map((pts: number, idx: number) => {
     const hNum = idx + 1;
     let rating: "Abundant" | "Balanced" | "Developing" = "Balanced";
-    let meaning = "Balanced flow of energy; yields steady results through regular engagement.";
+    let meaning = "Meets the classical 28-point Parashari baseline; yields solid, steady results through regular engagement.";
     if (pts >= 30) {
       rating = "Abundant";
-      meaning = "Supercharged cosmic reserve; this life area brings natural support, ease, and effortless dividends.";
-    } else if (pts < 25) {
+      meaning = "Supercharged cosmic reserve (30+ bindus); this life area brings natural support, ease, and effortless dividends.";
+    } else if (pts < 28) {
       rating = "Developing";
-      meaning = "Conscious cultivation zone; requires deliberate discipline and patience to build enduring strength.";
+      meaning = "Below the classical 28-point benchmark; requires deliberate discipline, patience, and supportive timing to build enduring strength.";
     }
     return {
       house: hNum,

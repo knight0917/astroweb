@@ -1,22 +1,114 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useMemo } from "react";
 import { useAstroStore } from "../store/useAstroStore";
-import { calculateAshtakavarga, GrahaBAVDetail } from "../engine/ashtakavarga";
+import { GrahaBAVDetail } from "../engine/ashtakavarga";
+import {
+  generateAshtakavargaPredictiveReport,
+  evaluateMarriageKakshya,
+  DashaLordBavEvaluation,
+} from "../engine/ashtakavargaPredictive";
+import {
+  generateAshtakavargaSecretsReport,
+  evaluateRotatedBavDasha,
+  RotatedBavDashaReport,
+} from "../engine/ashtakavargaSecrets";
+import { calculateVedicEphemeris } from "../engine/ephemeris";
 import { RASHIS } from "../engine/constants";
 
+type HubTab = "matrix" | "diagnostics" | "timing" | "directions";
+type DiagSubTab = "dadwal" | "khandas" | "prastara";
+
+const HOUSE_SHORT_NAMES = [
+  "Tanu (Self)",
+  "Dhana (Wealth)",
+  "Sahaja (Effort)",
+  "Sukha (Home)",
+  "Putra (Intellect)",
+  "Ripu (Service)",
+  "Kalatra (Spouse)",
+  "Ayu (Crisis)",
+  "Bhagya (Dharma)",
+  "Karma (Career)",
+  "Labha (Gains)",
+  "Vyaya (Losses)",
+];
+
+function formatLocalDateTimeInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export default function AshtakavargaView() {
-  const { ephemeris } = useAstroStore();
+  const { ephemeris, currentDate, location, ayanamsha, houseSystem, nodeType } = useAstroStore();
+  const [hubTab, setHubTab] = useState<HubTab>("matrix");
+  const [diagSubTab, setDiagSubTab] = useState<DiagSubTab>("dadwal");
   const [selectedGraha, setSelectedGraha] = useState<string>("SAV");
   const [viewModeTab, setViewModeTab] = useState<"signs" | "houses">("signs");
+  const [prastaraOrder, setPrastaraOrder] = useState<"kakshya" | "classical">("kakshya");
+  const [show337Info, setShow337Info] = useState(false);
+  const [showAllDashaMatrix, setShowAllDashaMatrix] = useState(false);
+  const [liveNow] = useState<Date>(() => new Date());
+  const [marriageDateTimeStr, setMarriageDateTimeStr] = useState<string>(() =>
+    formatLocalDateTimeInput(new Date())
+  );
 
-  const avResult = useMemo(() => {
+  const transitEphemeris = useMemo(() => {
+    return calculateVedicEphemeris(liveNow, location, ayanamsha, houseSystem, nodeType);
+  }, [liveNow, location, ayanamsha, houseSystem, nodeType]);
+
+  const predictiveReport = useMemo(() => {
     if (!ephemeris) return null;
-    return calculateAshtakavarga(ephemeris);
-  }, [ephemeris]);
+    return generateAshtakavargaPredictiveReport(
+      ephemeris,
+      transitEphemeris,
+      currentDate,
+      liveNow
+    );
+  }, [ephemeris, transitEphemeris, currentDate, liveNow]);
 
-  if (!ephemeris || !avResult) return null;
+  const secretsReport = useMemo(() => {
+    if (!ephemeris || !predictiveReport) return null;
+    return generateAshtakavargaSecretsReport(
+      ephemeris,
+      transitEphemeris,
+      currentDate,
+      liveNow,
+      predictiveReport.av
+    );
+  }, [ephemeris, predictiveReport, transitEphemeris, currentDate, liveNow]);
 
+  const marriageKakshyaReport = useMemo(() => {
+    if (!ephemeris || !predictiveReport || hubTab !== "timing") return null;
+    const parsed = new Date(marriageDateTimeStr);
+    if (Number.isNaN(parsed.getTime())) return null;
+    try {
+      return evaluateMarriageKakshya(
+        ephemeris,
+        parsed,
+        location,
+        ayanamsha,
+        houseSystem,
+        nodeType,
+        predictiveReport.av
+      );
+    } catch {
+      return null;
+    }
+  }, [
+    ephemeris,
+    predictiveReport,
+    hubTab,
+    marriageDateTimeStr,
+    location,
+    ayanamsha,
+    houseSystem,
+    nodeType,
+  ]);
+
+  if (!ephemeris || !predictiveReport || !secretsReport) return null;
+
+  const avResult = predictiveReport.av;
   const lagnaRashi = ephemeris.ascendant.rashi.index;
 
   const grahaOptions = [
@@ -31,7 +123,6 @@ export default function AshtakavargaView() {
     { id: "Lagna", name: "Lagna (Ascendant)", symbol: "Asc", color: "#10b981", total: 49 },
   ];
 
-  // Active dataset
   const activeDetail: GrahaBAVDetail | null =
     selectedGraha === "SAV" ? null : avResult.bav[selectedGraha];
 
@@ -42,268 +133,1629 @@ export default function AshtakavargaView() {
       if (pts >= 25) return "text-yellow-400 bg-yellow-950/80 border-yellow-700";
       return "text-rose-400 bg-rose-950/80 border-rose-700";
     } else {
+      if (pts === 0) return "text-rose-200 bg-rose-900/90 border-rose-500 ring-1 ring-rose-500/50";
       if (pts >= 5) return "text-emerald-400 bg-emerald-950/80 border-emerald-600";
       if (pts === 4) return "text-amber-300 bg-amber-950/80 border-amber-600";
       return "text-rose-400 bg-rose-950/80 border-rose-700";
     }
   };
 
-  // Precise geometric centroid and text layout for all 12 North Indian houses (300x300 box)
   const HOUSE_LAYOUTS: Record<
     number,
     { rashi: { x: number; y: number }; bindu: { x: number; y: number }; label: { x: number; y: number } }
   > = {
-    // 1: Center Top Diamond (Lagna)
     1: { rashi: { x: 150, y: 48 }, bindu: { x: 150, y: 76 }, label: { x: 150, y: 98 } },
-    // 2: Top Left Upper Triangle (between (0,0) and (150,0))
     2: { rashi: { x: 105, y: 18 }, bindu: { x: 75, y: 35 }, label: { x: 75, y: 56 } },
-    // 3: Left Top Outer Triangle (between (0,0) and (0,150))
     3: { rashi: { x: 22, y: 48 }, bindu: { x: 35, y: 75 }, label: { x: 35, y: 98 } },
-    // 4: Left Center Diamond (Sukha Bhava)
     4: { rashi: { x: 75, y: 122 }, bindu: { x: 75, y: 150 }, label: { x: 75, y: 174 } },
-    // 5: Left Bottom Outer Triangle (between (0,150) and (0,300))
     5: { rashi: { x: 22, y: 198 }, bindu: { x: 35, y: 225 }, label: { x: 35, y: 248 } },
-    // 6: Bottom Left Lower Triangle (between (0,300) and (150,300))
     6: { rashi: { x: 105, y: 282 }, bindu: { x: 75, y: 265 }, label: { x: 75, y: 244 } },
-    // 7: Center Bottom Diamond (Kalatra Bhava)
     7: { rashi: { x: 150, y: 198 }, bindu: { x: 150, y: 226 }, label: { x: 150, y: 250 } },
-    // 8: Bottom Right Lower Triangle (between (150,300) and (300,300))
     8: { rashi: { x: 195, y: 282 }, bindu: { x: 225, y: 265 }, label: { x: 225, y: 244 } },
-    // 9: Right Bottom Outer Triangle (between (300,150) and (300,300))
     9: { rashi: { x: 278, y: 198 }, bindu: { x: 265, y: 225 }, label: { x: 265, y: 248 } },
-    // 10: Right Center Diamond (Karma Bhava)
     10: { rashi: { x: 225, y: 122 }, bindu: { x: 225, y: 150 }, label: { x: 225, y: 174 } },
-    // 11: Right Top Outer Triangle (between (300,0) and (300,150))
     11: { rashi: { x: 278, y: 48 }, bindu: { x: 265, y: 75 }, label: { x: 265, y: 98 } },
-    // 12: Top Right Upper Triangle (between (150,0) and (300,0))
     12: { rashi: { x: 195, y: 18 }, bindu: { x: 225, y: 35 }, label: { x: 225, y: 56 } },
   };
 
-  return (
-    <div className="flex flex-col gap-6 animate-in fade-in duration-200">
-      {/* Header Banner */}
-      <div className="glass-panel p-4 md:p-6 rounded-2xl border border-slate-800 shadow-2xl flex flex-wrap items-center justify-between gap-4 bg-slate-950/80">
-        <div>
+  const {
+    kendraTrikonaBalance: kt,
+    zeroBinduAlerts,
+    lagnaResilience,
+    activeDashas,
+    allSevenPlanetDashaBav,
+    transitAshtakavarga,
+    bavRemedies,
+  } = predictiveReport;
+
+  const criticalZeroCount = zeroBinduAlerts.filter((a) => a.severity === "Critical").length;
+
+  const {
+    fourKhandas,
+    prastaraSecrets,
+    housePairComparisons,
+    rotatedSevenPlanetDasha,
+    annualGrowth,
+  } = secretsReport;
+
+  const rotatedByPlanet = new Map<string, RotatedBavDashaReport>();
+  rotatedSevenPlanetDasha.forEach((r) => rotatedByPlanet.set(r.dashaPlanet, r));
+
+  const rotatedMd = activeDashas.mahadasha
+    ? evaluateRotatedBavDasha(activeDashas.mahadasha.dashaPlanet, ephemeris, avResult)
+    : null;
+  const rotatedAd = activeDashas.antardasha
+    ? evaluateRotatedBavDasha(activeDashas.antardasha.dashaPlanet, ephemeris, avResult)
+    : null;
+  const rotatedPd = activeDashas.pratyantardasha
+    ? evaluateRotatedBavDasha(activeDashas.pratyantardasha.dashaPlanet, ephemeris, avResult)
+    : null;
+
+  const renderDashaCard = (
+    title: string,
+    badge: string,
+    evalData: DashaLordBavEvaluation | null,
+    rotatedData: RotatedBavDashaReport | null,
+    accent: string
+  ) => {
+    if (!evalData) return null;
+    const tierStyle =
+      evalData.deliveryTier === "Supreme Delivery"
+        ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+        : evalData.deliveryTier === "Strong Delivery"
+        ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+        : evalData.deliveryTier === "Moderate / Mixed"
+        ? "bg-sky-500/20 text-sky-300 border-sky-500/40"
+        : "bg-rose-500/20 text-rose-300 border-rose-500/40";
+
+    return (
+      <div className={`p-4 rounded-2xl bg-slate-900/80 border ${accent} flex flex-col justify-between gap-3`}>
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{title}</span>
+            <span className={`text-[10px] px-2 py-0.5 rounded-full border font-bold ${tierStyle}`}>
+              {evalData.deliveryTier} ({evalData.pillarsPassed}/3)
+            </span>
+          </div>
+
           <div className="flex items-center gap-2">
+            <h4 className="text-base font-black text-slate-100">{evalData.dashaPlanet}</h4>
+            <span className="text-[11px] font-mono text-slate-400">
+              {badge} • H{evalData.natalHouseNumber} ({evalData.natalSignName})
+            </span>
+          </div>
+
+          {evalData.evaluatedViaDispositor && evalData.dispositorNote && (
+            <p className="text-[10px] text-amber-300/90 bg-amber-950/30 border border-amber-500/30 px-2 py-1 rounded-lg">
+              Proxy: {evalData.dispositorNote}
+            </p>
+          )}
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 text-center font-mono">
+          <div
+            className={`p-2 rounded-xl border ${
+              evalData.ownPlacementBindus === 0
+                ? "bg-rose-950/70 border-rose-500 text-rose-200"
+                : evalData.ownPlacementPass
+                ? "bg-emerald-950/50 border-emerald-500/40 text-emerald-300"
+                : "bg-slate-950 border-slate-800 text-slate-300"
+            }`}
+          >
+            <span className="text-[9px] block text-slate-400 font-sans">Own Natal</span>
+            <span className="text-sm font-black">{evalData.ownPlacementBindus}/8</span>
+            <span className="text-[9px] block">{evalData.ownPlacementPass ? "PASS ≥5" : "<5"}</span>
+          </div>
+
+          <div
+            className={`p-2 rounded-xl border ${
+              evalData.ownedHousesPass
+                ? "bg-emerald-950/50 border-emerald-500/40 text-emerald-300"
+                : "bg-slate-950 border-slate-800 text-slate-300"
+            }`}
+          >
+            <span className="text-[9px] block text-slate-400 font-sans">Owned Avg</span>
+            <span className="text-sm font-black">{evalData.ownedHousesAverage}/8</span>
+            <span className="text-[9px] block">
+              {evalData.ownedHouses.map((o) => `H${o.houseNumber}:${o.bindus}`).join(" ")}
+            </span>
+          </div>
+
+          <div
+            className={`p-2 rounded-xl border ${
+              evalData.tenthFromPlanetBindus === 0
+                ? "bg-rose-950/70 border-rose-500 text-rose-200"
+                : evalData.tenthFromPlanetPass
+                ? "bg-emerald-950/50 border-emerald-500/40 text-emerald-300"
+                : "bg-slate-950 border-slate-800 text-slate-300"
+            }`}
+          >
+            <span className="text-[9px] block text-slate-400 font-sans">10th From Lord</span>
+            <span className="text-sm font-black">{evalData.tenthFromPlanetBindus}/8</span>
+            <span className="text-[9px] block">
+              H{evalData.tenthFromPlanetHouseFromLagna} {evalData.tenthFromPlanetPass ? "✓ ≥5" : "<5"}
+            </span>
+          </div>
+        </div>
+
+        {rotatedData && (
+          <div className="p-2 rounded-xl bg-slate-950/90 border border-slate-800 space-y-1 text-[10px]">
+            <div className="flex flex-wrap items-center justify-between gap-1 font-mono">
+              <span className="text-slate-400 font-sans font-bold">Rotated BAV (K+T from Planet):</span>
+              <span
+                className={`px-1.5 py-0.5 rounded border font-bold ${
+                  rotatedData.passesHalfThreshold
+                    ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40"
+                    : "bg-amber-950/60 text-amber-300 border-amber-500/40"
+                }`}
+              >
+                {rotatedData.rotatedKendraTrikonaBindus}/{rotatedData.planetTotalBindus} ({rotatedData.rotatedPercent}%) •{" "}
+                {rotatedData.passesLiteral24 ? ">24 ✓" : "≤24"}
+              </span>
+            </div>
+            {rotatedData.hasDignityParadox && rotatedData.paradoxNote && (
+              <p className="text-[10px] text-rose-300 bg-rose-950/40 border border-rose-500/40 px-2 py-1 rounded">
+                ⚠️ {rotatedData.paradoxNote}
+              </p>
+            )}
+          </div>
+        )}
+
+        <p className="text-[11px] text-slate-300 leading-relaxed">{evalData.verdict}</p>
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-5 animate-in fade-in duration-200">
+      {/* Header Banner */}
+      <div className="glass-panel p-4 md:p-6 rounded-2xl border border-slate-800 shadow-2xl flex flex-wrap items-center justify-between gap-4 bg-slate-950/85">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-2xl text-amber-400">☸</span>
             <h2 className="text-xl md:text-2xl font-extrabold bg-gradient-to-r from-amber-200 via-yellow-400 to-amber-500 bg-clip-text text-transparent">
-              Vedic Ashtakavarga & Bhinnaashtakavarga (BAV / SAV)
+              Vedic Ashtakavarga & Predictive BAV / SAV Suite
             </h2>
+            <button
+              type="button"
+              onClick={() => setShow337Info((prev) => !prev)}
+              className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25 transition-colors cursor-pointer"
+              aria-expanded={show337Info}
+            >
+              Parashari 337 Standard • Lagna 49 Separate ⓘ
+            </button>
           </div>
-          <p className="text-xs text-slate-400 mt-1">
-            Classical Brihat Parashara Hora Shastra 337-Bindu Matrix • Strength analysis across 12 Rashis & Houses
+          <p className="text-xs text-slate-400">
+            BPHS 337-Bindu Matrix • BVB Predictive Diagnostics (28-Baseline, Kendra+Trikona Balance, 0-Bindu Radar, Dasha/Transit/Kakshya & Plot Vastu)
           </p>
         </div>
 
-        {/* Total Score Badge */}
-        <div className="flex items-center gap-3">
-          <div className="px-4 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-right">
+        {/* Total Score Badges */}
+        <div className="flex items-center gap-2.5">
+          <div className="px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-right">
             <span className="text-[10px] uppercase font-bold text-amber-400 tracking-wider block">
               Total Sarva Bindus
             </span>
-            <span className="text-2xl font-extrabold text-amber-300 font-mono">
+            <span className="text-xl font-extrabold text-amber-300 font-mono">
               {avResult.totalSAV} <span className="text-xs font-normal text-slate-400">/ 337</span>
+            </span>
+          </div>
+          <div className="px-3.5 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-right">
+            <span className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider block">
+              Lagna BAV (H1)
+            </span>
+            <span className="text-xl font-extrabold text-emerald-300 font-mono">
+              {lagnaResilience.lagnaBavHouse1} <span className="text-xs font-normal text-slate-400">/ 8</span>
             </span>
           </div>
         </div>
       </div>
 
-      {/* Navigation Tabs for 8 Grahas + SAV with Snap Scrolling */}
-      <div className="flex overflow-x-auto snap-scroll-x no-scrollbar items-center gap-2 pb-1.5">
-        {grahaOptions.map((opt) => {
-          const isSelected = selectedGraha === opt.id;
+      {/* Expandable 337 vs North Indian 376/386 Convention Note */}
+      {show337Info && (
+        <div className="p-3.5 rounded-2xl bg-emerald-950/30 border border-emerald-500/40 text-xs text-slate-200 leading-relaxed flex items-start justify-between gap-3">
+          <div>
+            <span className="font-bold text-emerald-300 block mb-0.5">
+              Why 337 SAV Instead of North Indian 376/386? (Bharatiya Vidya Bhavan Standard)
+            </span>
+            {lagnaResilience.northSouthDisputeNote}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShow337Info(false)}
+            className="text-slate-400 hover:text-white text-xs font-bold px-2 py-0.5 rounded bg-slate-900 border border-slate-700 cursor-pointer shrink-0"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* 4-Tab Hub Navigation */}
+      <div
+        role="tablist"
+        aria-label="Ashtakavarga Sections"
+        className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-2.5"
+      >
+        {[
+          { id: "matrix" as const, icon: "☸", label: "SAV & BAV Matrix" },
+          {
+            id: "diagnostics" as const,
+            icon: "🧭",
+            label: "Predictive Diagnostics (BVB)",
+            badge: criticalZeroCount > 0 ? `${criticalZeroCount} Alert` : undefined,
+          },
+          { id: "timing" as const, icon: "⏳", label: "Dasha, Transit & Kakshya" },
+          { id: "directions" as const, icon: "🏡", label: "Directions & Plot Vastu" },
+        ].map((tab) => {
+          const isActive = hubTab === tab.id;
           return (
             <button
-              key={opt.id}
-              onClick={() => setSelectedGraha(opt.id)}
-              style={{
-                borderColor: isSelected ? opt.color : undefined,
-                color: isSelected ? "#030712" : undefined,
-                backgroundColor: isSelected ? opt.color : undefined,
-              }}
-              className={`snap-item px-3 sm:px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all shadow-md flex items-center gap-2 cursor-pointer whitespace-nowrap ${
-                isSelected
-                  ? "shadow-lg scale-105"
-                  : "bg-slate-900/90 text-slate-300 border border-slate-800 hover:border-slate-600 hover:text-white"
+              key={tab.id}
+              role="tab"
+              aria-selected={isActive}
+              type="button"
+              onClick={() => setHubTab(tab.id)}
+              className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer flex items-center gap-2 ${
+                isActive
+                  ? "bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/20"
+                  : "bg-slate-900/80 text-slate-300 border border-slate-800 hover:border-slate-600 hover:text-white"
               }`}
             >
-              <span>{opt.symbol}</span>
-              <span>{opt.name}</span>
-              <span
-                className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${
-                  isSelected ? "bg-slate-950/30 text-slate-950" : "bg-slate-950 text-amber-400"
-                }`}
-              >
-                {opt.total}
-              </span>
+              <span>{tab.icon}</span>
+              <span>{tab.label}</span>
+              {tab.badge && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                    isActive ? "bg-rose-950 text-rose-200" : "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                  }`}
+                >
+                  {tab.badge}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
 
-      {/* Main Dual Grid: Kundli Matrix Visualizer + Score Table */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: North Indian Ashtakavarga Chart (5 cols) */}
-        <div className="lg:col-span-5 glass-panel p-4 md:p-6 rounded-2xl border border-slate-800 shadow-2xl flex flex-col gap-4 bg-slate-950/80">
-          <div className="flex items-center justify-between">
-            <h3 className="font-extrabold text-sm text-slate-100 uppercase tracking-wider flex items-center gap-2">
-              <span>☸</span>
-              <span>{selectedGraha === "SAV" ? "Sarvashtakavarga Chart" : `${activeDetail?.sanskritName} BAV Chart`}</span>
-            </h3>
+      {/* ================================================================ */}
+      {/* TAB 1: SAV & BAV MATRIX (Repaired Sign/House Toggle + 0-Bindu Highlight) */}
+      {/* ================================================================ */}
+      {hubTab === "matrix" && (
+        <div className="flex flex-col gap-6">
+          {/* Navigation Tabs for 8 Grahas + SAV */}
+          <div className="flex overflow-x-auto snap-scroll-x no-scrollbar items-center gap-2 pb-1.5">
+            {grahaOptions.map((opt) => {
+              const isSelected = selectedGraha === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSelectedGraha(opt.id)}
+                  style={{
+                    borderColor: isSelected ? opt.color : undefined,
+                    color: isSelected ? "#030712" : undefined,
+                    backgroundColor: isSelected ? opt.color : undefined,
+                  }}
+                  className={`snap-item px-3 sm:px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all shadow-md flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+                    isSelected
+                      ? "shadow-lg scale-105"
+                      : "bg-slate-900/90 text-slate-300 border border-slate-800 hover:border-slate-600 hover:text-white"
+                  }`}
+                >
+                  <span>{opt.symbol}</span>
+                  <span>{opt.name}</span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${
+                      isSelected ? "bg-slate-950/30 text-slate-950" : "bg-slate-950 text-amber-400"
+                    }`}
+                  >
+                    {opt.total}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-            {/* Toggle Sign vs House Mapping */}
-            <div className="flex bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[10px]">
-              <button
-                onClick={() => setViewModeTab("signs")}
-                className={`px-2.5 py-1 rounded-md font-bold transition-all cursor-pointer ${
-                  viewModeTab === "signs" ? "bg-amber-500 text-slate-950 shadow" : "text-slate-400 hover:text-white"
-                }`}
-              >
-                By Sign (Rashi)
-              </button>
-              <button
-                onClick={() => setViewModeTab("houses")}
-                className={`px-2.5 py-1 rounded-md font-bold transition-all cursor-pointer ${
-                  viewModeTab === "houses" ? "bg-amber-500 text-slate-950 shadow" : "text-slate-400 hover:text-white"
-                }`}
-              >
-                By House (Bhava)
-              </button>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left: North Indian Ashtakavarga Chart */}
+            <div className="lg:col-span-5 glass-panel p-4 md:p-6 rounded-2xl border border-slate-800 shadow-2xl flex flex-col gap-4 bg-slate-950/80">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-extrabold text-sm text-slate-100 uppercase tracking-wider flex items-center gap-2">
+                  <span>☸</span>
+                  <span>
+                    {selectedGraha === "SAV"
+                      ? "Sarvashtakavarga Chart"
+                      : `${activeDetail?.sanskritName} BAV Chart`}
+                  </span>
+                </h3>
+
+                {/* Working Sign vs House Mapping Toggle */}
+                <div className="flex bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => setViewModeTab("signs")}
+                    className={`px-2.5 py-1 rounded-md font-bold transition-all cursor-pointer ${
+                      viewModeTab === "signs" ? "bg-amber-500 text-slate-950 shadow" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    By Sign (Rashi)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewModeTab("houses")}
+                    className={`px-2.5 py-1 rounded-md font-bold transition-all cursor-pointer ${
+                      viewModeTab === "houses" ? "bg-amber-500 text-slate-950 shadow" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    By House (Bhava)
+                  </button>
+                </div>
+              </div>
+
+              <div className="w-full aspect-square max-w-[420px] mx-auto relative bg-[#060a14] rounded-2xl p-2 border border-slate-800/80 shadow-inner flex items-center justify-center">
+                <svg viewBox="0 0 300 300" className="w-full h-full stroke-amber-500/60 stroke-[1.5]">
+                  <rect x="0" y="0" width="300" height="300" fill="none" className="stroke-amber-500/80 stroke-[2]" />
+                  <line x1="0" y1="0" x2="300" y2="300" />
+                  <line x1="300" y1="0" x2="0" y2="300" />
+                  <polygon points="150,0 300,150 150,300 0,150" fill="none" className="stroke-amber-500/70" />
+
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((houseNum) => {
+                    const layout = HOUSE_LAYOUTS[houseNum];
+                    const rashiIdx = (lagnaRashi + houseNum - 1) % 12;
+                    const rashi = RASHIS[rashiIdx];
+
+                    const binduVal =
+                      selectedGraha === "SAV"
+                        ? avResult.sarvaHouseBindus[houseNum - 1]
+                        : activeDetail
+                        ? activeDetail.houseBindus[houseNum - 1]
+                        : 0;
+
+                    const isSAV = selectedGraha === "SAV";
+                    const isZeroBav = !isSAV && binduVal === 0;
+                    const isStrong = isSAV ? binduVal >= 28 : binduVal >= 5;
+
+                    return (
+                      <g key={houseNum}>
+                        <text
+                          x={layout.rashi.x}
+                          y={layout.rashi.y}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          className="fill-slate-400 text-[10.5px] font-mono font-bold select-none"
+                        >
+                          {viewModeTab === "houses"
+                            ? `H${houseNum} • ${rashi.symbol}`
+                            : `${rashi.symbol} ${rashiIdx + 1}`}
+                        </text>
+
+                        <text
+                          x={layout.bindu.x}
+                          y={layout.bindu.y}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          className={`text-base font-extrabold font-mono select-none ${
+                            isZeroBav
+                              ? "fill-rose-400 font-black"
+                              : isStrong
+                              ? "fill-amber-300 font-bold"
+                              : "fill-slate-200"
+                          }`}
+                        >
+                          {binduVal}
+                        </text>
+
+                        <text
+                          x={layout.label.x}
+                          y={layout.label.y}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          className={`text-[8.5px] font-mono font-bold select-none ${
+                            isZeroBav ? "fill-rose-400" : "fill-slate-500"
+                          }`}
+                        >
+                          {isZeroBav ? "SHUNYA" : viewModeTab === "houses" ? rashi.sanskritName.slice(0, 4) : `H${houseNum}`}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+
+              <div className="text-center text-[10px] text-slate-400 font-mono flex flex-wrap justify-center gap-3">
+                <span>
+                  Ascendant: <strong className="text-amber-400">{RASHIS[lagnaRashi].englishName}</strong>
+                </span>
+                <span>
+                  Baseline: <strong className="text-emerald-400">{selectedGraha === "SAV" ? "≥28 Strong" : "≥5 Strong • 0 Shunya"}</strong>
+                </span>
+              </div>
+            </div>
+
+            {/* Right: 12-Sign or 12-House Score Breakdown & Contributor Matrix */}
+            <div className="lg:col-span-7 flex flex-col gap-6">
+              <div className="glass-panel p-4 md:p-6 rounded-2xl border border-slate-800 shadow-2xl bg-slate-950/80 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-extrabold text-sm text-slate-100 uppercase tracking-wider">
+                    {selectedGraha === "SAV"
+                      ? `Sarvashtakavarga Points ${viewModeTab === "houses" ? "by House (H1–H12)" : "by Sign (Aries–Pisces)"}`
+                      : `${activeDetail?.sanskritName} BAV Points ${viewModeTab === "houses" ? "by House (H1–H12)" : "by Sign (Aries–Pisces)"}`}
+                  </h3>
+                  <span className="text-xs text-amber-400 font-mono font-bold">
+                    Total: {selectedGraha === "SAV" ? avResult.totalSAV : activeDetail?.totalBindus} Bindus
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+                  {(viewModeTab === "houses"
+                    ? Array.from({ length: 12 }, (_, hIdx) => {
+                        const rIdx = (lagnaRashi + hIdx) % 12;
+                        return { r: RASHIS[rIdx], rIdx, houseNum: hIdx + 1 };
+                      })
+                    : RASHIS.map((r, rIdx) => ({
+                        r,
+                        rIdx,
+                        houseNum: ((rIdx - lagnaRashi + 12) % 12) + 1,
+                      }))
+                  ).map(({ r, rIdx, houseNum }) => {
+                    const binduCount =
+                      selectedGraha === "SAV"
+                        ? avResult.sarvaRashiBindus[rIdx]
+                        : activeDetail
+                        ? activeDetail.rashiBindus[rIdx]
+                        : 0;
+
+                    const isSAV = selectedGraha === "SAV";
+                    const isZeroBav = !isSAV && binduCount === 0;
+                    const badgeStyle = getStrengthColor(binduCount, isSAV);
+
+                    return (
+                      <div
+                        key={`${viewModeTab}-${houseNum}-${rIdx}`}
+                        className={`p-2.5 rounded-xl border flex flex-col justify-between transition-all ${
+                          isZeroBav
+                            ? "border-rose-500/70 bg-rose-950/30"
+                            : "border-slate-800 bg-slate-900/60 hover:bg-slate-900"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-slate-200 truncate">
+                            {viewModeTab === "houses"
+                              ? `H${houseNum} • ${r.symbol} ${r.englishName.slice(0, 3)}`
+                              : `${r.symbol} ${r.sanskritName}`}
+                          </span>
+                          <span className="text-[9px] px-1 py-0.5 rounded bg-slate-950 text-slate-400 font-mono shrink-0">
+                            {viewModeTab === "houses" ? r.sanskritName.slice(0, 3) : `H${houseNum}`}
+                          </span>
+                        </div>
+
+                        <div className="flex items-end justify-between mt-2 gap-1">
+                          <span className="text-[9px] text-slate-400 uppercase font-medium truncate">
+                            {viewModeTab === "houses" ? HOUSE_SHORT_NAMES[houseNum - 1] : r.englishName}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-lg border font-mono font-extrabold text-xs shrink-0 ${badgeStyle}`}>
+                            {isZeroBav ? "0 • Shunya" : `${binduCount} pts`}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Detailed Contributor Matrix / Master SAV Matrix */}
+              <div className="glass-panel p-4 md:p-6 rounded-2xl border border-slate-800 shadow-2xl bg-slate-950/80 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-extrabold text-sm text-slate-100 uppercase tracking-wider">
+                    {selectedGraha === "SAV"
+                      ? "7-Graha Sarvashtakavarga Master Matrix + Separate Lagna BAV"
+                      : `8-Contributor Prastaraka Matrix for ${activeDetail?.sanskritName} (${activeDetail?.totalBindus} Bindus)`}
+                  </h3>
+                  {selectedGraha !== "SAV" && (
+                    <div className="flex bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => setPrastaraOrder("kakshya")}
+                        className={`px-2 py-1 rounded-md font-bold cursor-pointer ${
+                          prastaraOrder === "kakshya" ? "bg-cyan-500 text-slate-950" : "text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        Kakshya Order (Sat→Lag)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPrastaraOrder("classical")}
+                        className={`px-2 py-1 rounded-md font-bold cursor-pointer ${
+                          prastaraOrder === "classical" ? "bg-amber-500 text-slate-950" : "text-slate-400 hover:text-white"
+                        }`}
+                      >
+                        Classical (Sun→Lag)
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="overflow-x-auto custom-scrollbar">
+                  {selectedGraha === "SAV" ? (
+                    <table className="w-full text-left text-xs border-collapse font-mono">
+                      <thead>
+                        <tr className="border-b border-slate-800 text-slate-400 bg-slate-900/80">
+                          <th className="p-2 font-bold">Graha / Lagna</th>
+                          {RASHIS.map((r) => (
+                            <th key={r.index} className="p-2 text-center">
+                              {r.symbol} {r.sanskritName.slice(0, 3)}
+                            </th>
+                          ))}
+                          <th className="p-2 text-right text-amber-400 font-bold">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/60">
+                        {Object.values(avResult.bav)
+                          .filter((b) => b.planetId !== "Lagna")
+                          .map((bav) => (
+                            <tr key={bav.planetId} className="hover:bg-slate-900/50">
+                              <td className="p-2 font-bold flex items-center gap-1.5" style={{ color: bav.color }}>
+                                <span>{bav.symbol}</span>
+                                <span>{bav.sanskritName}</span>
+                              </td>
+                              {bav.rashiBindus.map((pts, idx) => (
+                                <td
+                                  key={idx}
+                                  className={`p-2 text-center ${
+                                    pts === 0
+                                      ? "bg-rose-950/70 text-rose-300 font-black rounded"
+                                      : pts >= 5
+                                      ? "text-emerald-300 font-bold"
+                                      : "text-slate-200"
+                                  }`}
+                                >
+                                  {pts}
+                                </td>
+                              ))}
+                              <td className="p-2 text-right font-bold text-amber-300">{bav.totalBindus}</td>
+                            </tr>
+                          ))}
+                        <tr className="border-t-2 border-amber-500/50 bg-amber-500/10 font-extrabold">
+                          <td className="p-2 text-amber-400">SAV Total (7 Grahas)</td>
+                          {avResult.sarvaRashiBindus.map((pts, idx) => (
+                            <td
+                              key={idx}
+                              className={`p-2 text-center ${
+                                pts >= 28 ? "text-emerald-400 font-bold" : "text-rose-400"
+                              }`}
+                            >
+                              {pts}
+                            </td>
+                          ))}
+                          <td className="p-2 text-right text-amber-400 text-sm font-extrabold">337</td>
+                        </tr>
+                        {avResult.bav["Lagna"] && (
+                          <tr className="border-t border-emerald-500/40 bg-emerald-950/20 font-bold">
+                            <td className="p-2 text-emerald-400 flex items-center gap-1.5">
+                              <span>Asc</span>
+                              <span>Lagna BAV (Separate)</span>
+                            </td>
+                            {avResult.bav["Lagna"].rashiBindus.map((pts, idx) => (
+                              <td key={idx} className="p-2 text-center text-emerald-300 font-extrabold">
+                                {pts}
+                              </td>
+                            ))}
+                            <td className="p-2 text-right text-emerald-400 font-extrabold">49</td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  ) : activeDetail ? (
+                    <table className="w-full text-left text-xs border-collapse font-mono">
+                      <thead>
+                        <tr className="border-b border-slate-800 text-slate-400 bg-slate-900/80">
+                          <th className="p-2 font-bold">Contributor</th>
+                          {RASHIS.map((r) => (
+                            <th key={r.index} className="p-2 text-center">
+                              {r.symbol} {r.sanskritName.slice(0, 3)}
+                            </th>
+                          ))}
+                          <th className="p-2 text-right text-amber-400 font-bold">Sum</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/60">
+                        {(prastaraOrder === "kakshya"
+                          ? [
+                              { key: "saturn", label: "K1 Saturn (0°–3.75°)", color: "#5C6BC0" },
+                              { key: "jupiter", label: "K2 Jupiter (3.75°–7.5°)", color: "#FFD54F" },
+                              { key: "mars", label: "K3 Mars (7.5°–11.25°)", color: "#E53935" },
+                              { key: "sun", label: "K4 Sun (11.25°–15°)", color: "#FFB300" },
+                              { key: "venus", label: "K5 Venus (15°–18.75°)", color: "#F06292" },
+                              { key: "mercury", label: "K6 Mercury (18.75°–22.5°)", color: "#43A047" },
+                              { key: "moon", label: "K7 Moon (22.5°–26.25°)", color: "#E0E0E0" },
+                              { key: "lagna", label: "K8 Lagna (26.25°–30°)", color: "#10B981" },
+                            ]
+                          : [
+                              { key: "sun", label: "Sun (Surya)", color: "#FFB300" },
+                              { key: "moon", label: "Moon (Chandra)", color: "#E0E0E0" },
+                              { key: "mars", label: "Mars (Mangala)", color: "#E53935" },
+                              { key: "mercury", label: "Mercury (Budha)", color: "#43A047" },
+                              { key: "jupiter", label: "Jupiter (Guru)", color: "#FFD54F" },
+                              { key: "venus", label: "Venus (Shukra)", color: "#F06292" },
+                              { key: "saturn", label: "Saturn (Shani)", color: "#5C6BC0" },
+                              { key: "lagna", label: "Lagna (Ascendant)", color: "#10B981" },
+                            ]
+                        ).map((contrib) => {
+                          const row = activeDetail.matrix[contrib.key] || [];
+                          const rowSum = row.reduce((a, b) => a + b, 0);
+                          return (
+                            <tr key={contrib.key} className="hover:bg-slate-900/50">
+                              <td className="p-2 font-bold" style={{ color: contrib.color }}>
+                                {contrib.label}
+                              </td>
+                              {row.map((val, idx) => (
+                                <td
+                                  key={idx}
+                                  className={`p-2 text-center ${
+                                    val === 1 ? "text-emerald-400 font-bold" : "text-slate-600"
+                                  }`}
+                                >
+                                  {val === 1 ? "1" : "0"}
+                                </td>
+                              ))}
+                              <td className="p-2 text-right text-amber-300 font-bold">{rowSum}</td>
+                            </tr>
+                          );
+                        })}
+                        <tr className="border-t-2 border-amber-500/50 bg-amber-500/10 font-extrabold">
+                          <td className="p-2 text-amber-400">{activeDetail.sanskritName} Total</td>
+                          {activeDetail.rashiBindus.map((pts, idx) => (
+                            <td
+                              key={idx}
+                              className={`p-2 text-center ${
+                                pts === 0
+                                  ? "bg-rose-900/80 text-rose-200 font-black"
+                                  : pts >= 5
+                                  ? "text-emerald-400 font-bold"
+                                  : pts === 4
+                                  ? "text-amber-300"
+                                  : "text-rose-400"
+                              }`}
+                            >
+                              {pts}
+                            </td>
+                          ))}
+                          <td className="p-2 text-right text-amber-400 text-sm font-extrabold">
+                            {activeDetail.totalBindus}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  ) : null}
+                </div>
+              </div>
             </div>
           </div>
-
-          {/* SVG North Indian Kundli Chart with Ashtakavarga Bindus */}
-          <div className="w-full aspect-square max-w-[420px] mx-auto relative bg-[#060a14] rounded-2xl p-2 border border-slate-800/80 shadow-inner flex items-center justify-center">
-            <svg viewBox="0 0 300 300" className="w-full h-full stroke-amber-500/60 stroke-[1.5]">
-              {/* Outer Boundary Box */}
-              <rect x="0" y="0" width="300" height="300" fill="none" className="stroke-amber-500/80 stroke-[2]" />
-
-              {/* Diagonal X Lines */}
-              <line x1="0" y1="0" x2="300" y2="300" />
-              <line x1="300" y1="0" x2="0" y2="300" />
-
-              {/* Inner Diamond Lines */}
-              <polygon points="150,0 300,150 150,300 0,150" fill="none" className="stroke-amber-500/70" />
-
-              {/* House Polygons & Bindu Numbers */}
-              {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((houseNum) => {
-                const layout = HOUSE_LAYOUTS[houseNum];
-                const rashiIdx = (lagnaRashi + houseNum - 1) % 12;
-                const rashi = RASHIS[rashiIdx];
-
-                const binduVal =
-                  selectedGraha === "SAV"
-                    ? avResult.sarvaRashiBindus[rashiIdx]
-                    : activeDetail
-                    ? activeDetail.rashiBindus[rashiIdx]
-                    : 0;
-
-                const isSAV = selectedGraha === "SAV";
-                const isStrong = isSAV ? binduVal >= 28 : binduVal >= 4;
-
-                return (
-                  <g key={houseNum}>
-                    {/* Rashi Number in House Corner */}
-                    <text
-                      x={layout.rashi.x}
-                      y={layout.rashi.y}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      className="fill-slate-400 text-[10.5px] font-mono font-bold select-none"
-                    >
-                      {rashi.symbol} {rashiIdx + 1}
-                    </text>
-
-                    {/* Bindu Score in House Center */}
-                    <text
-                      x={layout.bindu.x}
-                      y={layout.bindu.y}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      className={`text-base font-extrabold font-mono select-none ${
-                        isStrong ? "fill-amber-300 font-bold" : "fill-slate-200"
-                      }`}
-                    >
-                      {binduVal}
-                    </text>
-
-                    {/* House Label */}
-                    <text
-                      x={layout.label.x}
-                      y={layout.label.y}
-                      textAnchor="middle"
-                      dominantBaseline="middle"
-                      className="fill-slate-500 text-[8.5px] font-mono font-bold select-none"
-                    >
-                      H{houseNum}
-                    </text>
-                  </g>
-                );
-              })}
-            </svg>
-          </div>
-
-          <div className="text-center text-[10px] text-slate-500 font-mono">
-            Ascendant Sign: <span className="text-amber-400 font-bold">{RASHIS[lagnaRashi].englishName} ({RASHIS[lagnaRashi].sanskritName})</span>
-          </div>
         </div>
+      )}
 
-        {/* Right: 12-Rashi Score Breakdown & Contributor Matrix (7 cols) */}
-        <div className="lg:col-span-7 flex flex-col gap-6">
-          {/* 12-Rashi Score Cards */}
-          <div className="glass-panel p-4 md:p-6 rounded-2xl border border-slate-800 shadow-2xl bg-slate-950/80 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-extrabold text-sm text-slate-100 uppercase tracking-wider">
-                {selectedGraha === "SAV" ? "Sarvashtakavarga Points per Sign" : `${activeDetail?.sanskritName} Bhinnaashtakavarga Points`}
-              </h3>
-              <span className="text-xs text-amber-400 font-mono font-bold">
-                Total: {selectedGraha === "SAV" ? avResult.totalSAV : activeDetail?.totalBindus} Bindus
+      {/* ================================================================ */}
+      {/* TAB 2: PREDICTIVE DIAGNOSTICS (BVB — DADWAL + KAUSHIK SUB-VIEWS) */}
+      {/* ================================================================ */}
+      {hubTab === "diagnostics" && (
+        <div className="flex flex-col gap-5">
+          {/* Sleek 3-Pill Sub-Switcher inside Tab 2 */}
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: "dadwal" as const, icon: "⚖️", label: "Core BVB (Dadwal Diagnostics)" },
+              { id: "khandas" as const, icon: "🏛️", label: "4 Khandas & 7 SAV Pairings (Kaushik)" },
+              { id: "prastara" as const, icon: "✨", label: "Planetary Prastara Secrets (Sun/Moon/Mars/Jup/Mer)" },
+            ].map((st) => {
+              const active = diagSubTab === st.id;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => setDiagSubTab(st.id)}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    active
+                      ? "bg-indigo-500 text-white shadow-md shadow-indigo-500/25"
+                      : "bg-slate-900/80 text-slate-300 border border-slate-800 hover:border-slate-600"
+                  }`}
+                >
+                  <span>{st.icon}</span>
+                  <span>{st.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {diagSubTab === "dadwal" && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Card A: Kendra+Trikona vs. Remaining Houses (Lord Rama Rule) */}
+          <div className="glass-panel p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-amber-300 uppercase tracking-wider">
+                  ⚖️ Kendra + Trikona vs. Remaining Houses
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Parashara & BVB Rule (Lord Rama Horoscope Benchmark: 157 vs. 180)
+                </p>
+              </div>
+              <span
+                className={`text-[10px] px-2.5 py-1 rounded-full font-bold border shrink-0 ${
+                  kt.dominantGroup === "kendra_trikona"
+                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                    : "bg-indigo-500/20 text-indigo-300 border-indigo-500/40"
+                }`}
+              >
+                {kt.dominantGroup === "kendra_trikona" ? "Orthodox Dharma Lead" : "Strategic Dharma Lead"}
               </span>
             </div>
 
-            {/* 12 Rashi Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
-              {RASHIS.map((r, i) => {
-                const binduCount =
-                  selectedGraha === "SAV"
-                    ? avResult.sarvaRashiBindus[i]
-                    : activeDetail
-                    ? activeDetail.rashiBindus[i]
-                    : 0;
+            {/* Dual Proportion Bar */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-mono">
+                <span className="text-emerald-300 font-bold">
+                  Kendra + Trikona (1,4,5,7,9,10): {kt.kendraTrikonaTotal} ({kt.kendraTrikonaPercent}%)
+                </span>
+                <span className="text-indigo-300 font-bold">
+                  Remaining (2,3,6,8,11,12): {kt.remainingTotal} ({kt.remainingPercent}%)
+                </span>
+              </div>
+              <div className="w-full h-3.5 rounded-full bg-slate-900 overflow-hidden flex border border-slate-700">
+                <div
+                  className="bg-gradient-to-r from-emerald-500 to-amber-400 h-full transition-all"
+                  style={{ width: `${kt.kendraTrikonaPercent}%` }}
+                />
+                <div
+                  className="bg-gradient-to-r from-indigo-500 to-purple-500 h-full transition-all"
+                  style={{ width: `${kt.remainingPercent}%` }}
+                />
+              </div>
+            </div>
 
-                const houseNum = ((i - lagnaRashi + 12) % 12) + 1;
-                const isSAV = selectedGraha === "SAV";
-                const badgeStyle = getStrengthColor(binduCount, isSAV);
+            <div className="grid grid-cols-2 gap-3 text-[11px] font-mono">
+              <div className="p-2.5 rounded-xl bg-emerald-950/20 border border-emerald-500/30">
+                <span className="text-[10px] text-emerald-400 font-sans font-bold block mb-1">
+                  Kendra & Trikona Houses
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {kt.kendraTrikonaBreakdown.map((item) => (
+                    <span key={item.house} className="px-1.5 py-0.5 rounded bg-slate-950 text-slate-200 border border-slate-800">
+                      H{item.house}: <strong className={item.bindus >= 28 ? "text-emerald-300" : "text-rose-300"}>{item.bindus}</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-indigo-950/20 border border-indigo-500/30">
+                <span className="text-[10px] text-indigo-300 font-sans font-bold block mb-1">
+                  Remaining 6 Houses
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {kt.remainingBreakdown.map((item) => (
+                    <span key={item.house} className="px-1.5 py-0.5 rounded bg-slate-950 text-slate-200 border border-slate-800">
+                      H{item.house}: <strong className={item.bindus >= 28 ? "text-amber-300" : "text-slate-400"}>{item.bindus}</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5 text-xs">
+              <div className="font-bold text-slate-100">{kt.archetypeTitle}</div>
+              <p className="text-slate-300 leading-relaxed">{kt.classicalVerdict}</p>
+              <p className="text-[10.5px] text-slate-400 italic">{kt.lordRamaBenchmarkNote}</p>
+            </div>
+          </div>
+
+          {/* Card B: Lagna BAV Vitality, Personal Freedom & 8th-House Resilience Cross-Check */}
+          <div className="glass-panel p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-emerald-300 uppercase tracking-wider">
+                  🛡️ Lagna BAV Vitality, Freedom & 8th-House Audit
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Separate Lagna BAV (49 Bindus) • Nehru Rule & 2-Step SAV vs. Lagna BAV Verification
+                </p>
+              </div>
+              <span
+                className={`text-[10px] px-2.5 py-1 rounded-full font-bold border shrink-0 ${
+                  lagnaResilience.lagnaBavHouse1 >= 5
+                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                    : lagnaResilience.lagnaBavHouse1 === 4
+                    ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                    : "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                }`}
+              >
+                {lagnaResilience.vitalityFreedomTier}
+              </span>
+            </div>
+
+            {/* Part 1: Nehru Physical Health & Personal Freedom */}
+            <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-emerald-300">1. Physical Health & Personal Freedom (Lagna BAV H1)</span>
+                <span className="font-mono font-black text-slate-100">
+                  {lagnaResilience.lagnaBavHouse1} / 8 Bindus
+                </span>
+              </div>
+              <p className="text-slate-300 leading-relaxed">{lagnaResilience.vitalityFreedomSummary}</p>
+              <div
+                className={`p-2.5 rounded-lg border text-[11px] ${
+                  lagnaResilience.statusVsFreedomTension
+                    ? "bg-amber-950/40 border-amber-500/40 text-amber-200"
+                    : "bg-slate-950/70 border-slate-800 text-slate-300"
+                }`}
+              >
+                <strong>Status vs. Freedom Check:</strong> {lagnaResilience.statusVsFreedomNote}
+              </div>
+            </div>
+
+            {/* Part 2: 2-Step 8th vs Lagna Resilience Cross-Check */}
+            <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-cyan-300">2. 8th House vs. Lagna Resilience Cross-Check</span>
+                <span
+                  className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
+                    lagnaResilience.resilienceStatus === "Fortified Lagna Resilience"
+                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                      : lagnaResilience.resilienceStatus.includes("Shielded")
+                      ? "bg-sky-500/20 text-sky-300 border-sky-500/40"
+                      : "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                  }`}
+                >
+                  {lagnaResilience.resilienceStatus}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                <div className="p-2 rounded-lg bg-slate-950 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 font-sans block">Step 1: SAV Comparison</span>
+                  <span className="text-slate-200">
+                    H1: <strong>{lagnaResilience.savHouse1}</strong> vs H8:{" "}
+                    <strong className={lagnaResilience.savEighthExceedsLagna ? "text-amber-300" : "text-emerald-300"}>
+                      {lagnaResilience.savHouse8}
+                    </strong>
+                  </span>
+                </div>
+                <div className="p-2 rounded-lg bg-slate-950 border border-slate-800">
+                  <span className="text-[10px] text-slate-400 font-sans block">Step 2: Lagna BAV Gate</span>
+                  <span className="text-slate-200">
+                    H1: <strong>{lagnaResilience.lagnaBavHouse1}</strong> vs H8:{" "}
+                    <strong className={lagnaResilience.lagnaBavEighthExceedsLagna ? "text-amber-300" : "text-emerald-300"}>
+                      {lagnaResilience.lagnaBavHouse8}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+
+              <p className="text-slate-300 leading-relaxed">{lagnaResilience.resilienceExplanation}</p>
+            </div>
+          </div>
+
+          {/* Card C: Bindu-Shunya (0-Point) Vulnerability Radar */}
+          <div className="glass-panel p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-rose-300 uppercase tracking-wider">
+                  🚨 Bindu-Shunya (0-Point) BAV Alert Radar
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Detects 0-bindu blind spots across all 7 classical BAV matrices (Natal, Lordship & Transit)
+                </p>
+              </div>
+              <span className="text-[10px] font-mono px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-slate-300">
+                {zeroBinduAlerts.length} Found
+              </span>
+            </div>
+
+            {zeroBinduAlerts.length === 0 ? (
+              <div className="p-4 rounded-xl bg-emerald-950/30 border border-emerald-500/40 text-xs text-emerald-200">
+                ✅ <strong>Zero Bindu-Shunya Collisions Detected:</strong> Every classical planet holds at least 1 benefic bindu in all 12 signs of your chart, providing baseline protection against complete 0-point vacuums.
+              </div>
+            ) : (
+              <div className="space-y-2.5 max-h-[360px] overflow-y-auto custom-scrollbar pr-1">
+                {zeroBinduAlerts.map((al, i) => (
+                  <div
+                    key={`${al.planetId}-${al.signIndex}-${i}`}
+                    className={`p-3 rounded-xl border text-xs space-y-1.5 ${
+                      al.severity === "Critical"
+                        ? "bg-rose-950/40 border-rose-500/50"
+                        : al.severity === "High"
+                        ? "bg-amber-950/30 border-amber-500/40"
+                        : "bg-slate-900/70 border-slate-800"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-extrabold text-slate-100">
+                        <span>{al.planetSymbol}</span>
+                        <span>
+                          {al.planetId} — 0 Bindus in {al.signName} (H{al.houseNumber})
+                        </span>
+                      </div>
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase ${
+                          al.severity === "Critical"
+                            ? "bg-rose-500 text-slate-950"
+                            : al.severity === "High"
+                            ? "bg-amber-500 text-slate-950"
+                            : "bg-slate-800 text-slate-300"
+                        }`}
+                      >
+                        {al.severity}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {al.collisionTags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="text-[9.5px] px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-300 font-mono"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-slate-300 leading-relaxed">{al.interpretation}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Card D: Peak-Bindu BAV Remedies */}
+          <div className="glass-panel p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-amber-300 uppercase tracking-wider">
+                  🌿 Peak-Bindu BAV Remedies (5–6+ Bindu Anchoring)
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  BVB Practical Method: Anchor weak planets via their highest-bindu sign, Lagna association & Seva
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3 max-h-[360px] overflow-y-auto custom-scrollbar pr-1">
+              {bavRemedies.map((rem) => (
+                <div
+                  key={rem.planetId}
+                  className={`p-3.5 rounded-xl border text-xs space-y-2 ${
+                    rem.priority === "High"
+                      ? "bg-amber-950/25 border-amber-500/40"
+                      : "bg-slate-900/70 border-slate-800"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-extrabold text-slate-100 flex items-center gap-1.5">
+                      <span>{rem.planetSymbol}</span>
+                      <span>{rem.planetId} Fortification</span>
+                    </div>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold">
+                      Peak: {rem.primaryPeakSignName} ({rem.primaryPeakBindus}/8)
+                    </span>
+                  </div>
+                  <div className="text-[10.5px] text-amber-300/90 font-medium">{rem.triggerReason}</div>
+                  <ul className="space-y-1 text-[11px] text-slate-300 list-disc list-inside leading-relaxed">
+                    <li>
+                      <strong className="text-slate-100">Lagna Association:</strong> {rem.lagnaAssociationAdvice}
+                    </li>
+                    <li>
+                      <strong className="text-slate-100">Daily Anchor:</strong> {rem.mirrorOrAnchorPractice}
+                    </li>
+                    <li>
+                      <strong className="text-slate-100">Seva Alignment:</strong> {rem.sevaRecommendation}
+                    </li>
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+          )}
+
+          {/* SUB-VIEW 2B: 4 CHARACTER KHANDAS & 7 HOUSE-TO-HOUSE SAV PAIRINGS */}
+          {diagSubTab === "khandas" && (
+            <div className="flex flex-col gap-6">
+              {/* 4 Character Khandas Card */}
+              <div className="glass-panel p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-3">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-amber-300 uppercase tracking-wider">
+                      🏛️ Four Character Types (Khandas) in Sarvashtakavarga
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Manoj Kaushik (BVB) • 337 Bindus across 4 Triads (Baseline Average: 84.25 pts per Khanda)
+                    </p>
+                  </div>
+                  <span className="text-xs font-mono font-bold px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                    Dominant: {fourKhandas.dominantKhanda.name} ({fourKhandas.dominantKhanda.bindus} pts)
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  {fourKhandas.khandas.map((k) => {
+                    const isTop = k.rank === 1;
+                    return (
+                      <div
+                        key={k.id}
+                        className={`p-4 rounded-xl border flex flex-col justify-between gap-2.5 ${
+                          isTop
+                            ? "bg-amber-950/35 border-amber-500/60 ring-1 ring-amber-500/30"
+                            : "bg-slate-900/70 border-slate-800"
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-extrabold text-slate-100">{k.name}</span>
+                            <span
+                              className={`text-[9.5px] font-mono px-1.5 py-0.5 rounded font-bold ${
+                                isTop ? "bg-amber-500 text-slate-950" : "bg-slate-800 text-slate-400"
+                              }`}
+                            >
+                              #{k.rank}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono">
+                            {k.sanskritName} • Houses {k.houses.join(", ")}
+                          </div>
+                          <div className="flex items-baseline justify-between pt-1 font-mono">
+                            <span className="text-xl font-black text-slate-100">{k.bindus}</span>
+                            <span
+                              className={`text-[10.5px] font-bold ${
+                                k.deltaFromAverage >= 0 ? "text-emerald-300" : "text-rose-300"
+                              }`}
+                            >
+                              {k.deltaFromAverage >= 0 ? "+" : ""}
+                              {k.deltaFromAverage.toFixed(2)} vs 84.25
+                            </span>
+                          </div>
+                          <div className="text-[11px] font-bold text-amber-300 pt-1">{k.archetypeLabel}</div>
+                        </div>
+                        <p className="text-[10.5px] text-slate-300 leading-relaxed">{k.behavioralProfile}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 7 House-to-House SAV Comparisons */}
+              <div className="glass-panel p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-4">
+                <div className="border-b border-slate-800 pb-3">
+                  <h3 className="text-sm font-extrabold text-cyan-300 uppercase tracking-wider">
+                    ⚖️ Seven House-to-House SAV Comparisons (Life Dynamics Matrix)
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Opposing & paired house bindu ratios revealing relationship influence, fear shielding, effort vs. yield, home vs. work, and savings vs. foreign outflow
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {housePairComparisons.map((pair) => {
+                    const totalLR = Math.max(1, pair.leftBindus + pair.rightBindus);
+                    const leftPct = Math.round((pair.leftBindus / totalLR) * 100);
+                    return (
+                      <div key={pair.id} className="p-4 rounded-xl bg-slate-900/75 border border-slate-800 space-y-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-extrabold text-slate-100">{pair.title}</span>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-950 border border-slate-700 text-amber-300 font-bold">
+                            {pair.headline}
+                          </span>
+                        </div>
+
+                        <div className="space-y-1 font-mono text-[10.5px]">
+                          <div className="flex items-center justify-between text-slate-300">
+                            <span>
+                              {pair.leftLabel}: <strong className="text-emerald-300">{pair.leftBindus}</strong>
+                            </span>
+                            {pair.thirdHouse && (
+                              <span className="text-cyan-300 font-bold">
+                                {pair.thirdLabel}: {pair.thirdBindus}
+                              </span>
+                            )}
+                            <span>
+                              {pair.rightLabel}: <strong className="text-indigo-300">{pair.rightBindus}</strong>
+                            </span>
+                          </div>
+                          <div className="w-full h-2.5 rounded-full bg-slate-950 overflow-hidden flex border border-slate-800">
+                            <div className="bg-emerald-500/80 h-full" style={{ width: `${leftPct}%` }} />
+                            <div className="bg-indigo-500/80 h-full" style={{ width: `${100 - leftPct}%` }} />
+                          </div>
+                        </div>
+
+                        <p className="text-[11px] text-slate-300 leading-relaxed">{pair.interpretation}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SUB-VIEW 2C: PLANETARY PRASTARA SECRETS */}
+          {diagSubTab === "prastara" && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* 1. Sun Immunity Radar (<4 Bindus) */}
+              <div className="glass-panel p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-800 pb-3">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-amber-300 uppercase tracking-wider">
+                      ☀️ Sun Immunity & Health Calendar (&lt;4 Bindu Rule)
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      48 Total Bindus (4.0 avg) • Solar transits through &lt;4-point signs lower constitutional immunity
+                    </p>
+                  </div>
+                  <span
+                    className={`text-[10px] font-mono px-2.5 py-1 rounded-full border font-bold ${
+                      prastaraSecrets.sunImmunity.isCurrentlyLowImmunity
+                        ? "bg-rose-500/20 text-rose-300 border-rose-500/40"
+                        : "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                    }`}
+                  >
+                    {prastaraSecrets.sunImmunity.currentStatusLabel}
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-300 leading-relaxed">{prastaraSecrets.sunImmunity.guidance}</p>
+
+                <div className="space-y-1.5">
+                  <span className="text-[10.5px] font-bold uppercase text-slate-400 block">
+                    Annual Low-Immunity Solar Transit Corridors ({prastaraSecrets.sunImmunity.lowImmunityWindows.length} Signs):
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {prastaraSecrets.sunImmunity.lowImmunityWindows.map((w) => (
+                      <div
+                        key={w.signIndex}
+                        className={`p-2.5 rounded-xl border text-xs flex items-center justify-between ${
+                          w.bindus <= 2
+                            ? "bg-rose-950/35 border-rose-500/50 text-rose-200"
+                            : "bg-amber-950/25 border-amber-500/40 text-amber-200"
+                        }`}
+                      >
+                        <div>
+                          <div className="font-bold">
+                            {w.signName} (H{w.houseNumber})
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono">{w.approxSolarWindow}</div>
+                        </div>
+                        <span className="font-mono font-black px-2 py-0.5 rounded bg-slate-950 border border-slate-800">
+                          {w.bindus}/8
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* 2. Moon 6+ Compatibility & 2.25-Day Kakshya Mood Timeline */}
+              <div className="glass-panel p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-800 pb-3">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-cyan-300 uppercase tracking-wider">
+                      🌙 Moon 6+ Harmony & 2.25-Day Kakshya Mood Timeline
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Live Moon in {prastaraSecrets.moonSecrets.transitMoonSignName} ({prastaraSecrets.moonSecrets.transitMoonDegree}°,{" "}
+                      {prastaraSecrets.moonSecrets.transitMoonBindus}/8 BAV)
+                    </p>
+                  </div>
+                  <span
+                    className={`text-[10px] font-mono px-2.5 py-1 rounded-full border font-bold ${
+                      prastaraSecrets.moonSecrets.activeMoodSlot.hasBindu
+                        ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
+                        : "bg-amber-500/20 text-amber-300 border-amber-500/40"
+                    }`}
+                  >
+                    Now: {prastaraSecrets.moonSecrets.activeMoodSlot.actionCue}
+                  </span>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 text-xs text-slate-200">
+                  <strong className="text-emerald-300">Mental Wavelength Matcher: </strong>
+                  {prastaraSecrets.moonSecrets.compatibilitySummary}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[10px]">
+                  {prastaraSecrets.moonSecrets.moodSwingTimeline.map((slot) => (
+                    <div
+                      key={slot.kakshyaNumber}
+                      className={`p-2 rounded-xl border space-y-0.5 ${
+                        slot.isCurrent
+                          ? "bg-cyan-950/60 border-cyan-400 ring-1 ring-cyan-400/50"
+                          : slot.hasBindu
+                          ? "bg-emerald-950/20 border-emerald-500/30"
+                          : "bg-slate-900/60 border-slate-800"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between font-bold">
+                        <span className="text-slate-200">
+                          K{slot.kakshyaNumber} {slot.lord.slice(0, 3)}
+                        </span>
+                        <span className={slot.hasBindu ? "text-emerald-400" : "text-slate-500"}>
+                          {slot.hasBindu ? "1 ✓" : "0 ✕"}
+                        </span>
+                      </div>
+                      <div className="text-[9px] text-slate-400">{slot.degreeSpan}</div>
+                      <div className={`text-[9px] font-sans font-bold ${slot.hasBindu ? "text-emerald-300" : "text-amber-300"}`}>
+                        {slot.hasBindu ? "Act / Express" : "Stay Calm"}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* 3. Mars & Jupiter ("Happiness OF" vs. "Happiness FROM") */}
+              <div className="glass-panel p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-4">
+                <div className="border-b border-slate-800 pb-3">
+                  <h3 className="text-sm font-extrabold text-emerald-300 uppercase tracking-wider">
+                    🏠 Mars & Jupiter: &ldquo;Happiness OF&rdquo; vs. &ldquo;Happiness FROM&rdquo;
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Distinguishes acquiring an asset/blessing (occupied sign) from peacefully enjoying it (4th from Mars / 5th from Jupiter)
+                  </p>
+                </div>
+
+                {[prastaraSecrets.marsPropertyHappiness, prastaraSecrets.jupiterProgenyHappiness].map((item) => (
+                  <div key={item.planetId} className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-extrabold text-slate-100">
+                        {item.planetId} — {item.domain}
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                        {item.quadrantTitle}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 font-mono text-[10.5px]">
+                      <div className="p-2 rounded-lg bg-slate-950 border border-slate-800">
+                        <span className="text-[9.5px] text-slate-400 font-sans block">Happiness OF (Occupied H{item.occupiedHouseNumber})</span>
+                        <span className={item.ofStrong ? "text-emerald-300 font-bold" : "text-rose-300 font-bold"}>
+                          {item.occupiedSignName}: {item.ofBindus}/8
+                        </span>
+                      </div>
+                      <div className="p-2 rounded-lg bg-slate-950 border border-slate-800">
+                        <span className="text-[9.5px] text-slate-400 font-sans block">Happiness FROM ({item.fromOffsetLabel})</span>
+                        <span className={item.fromStrong ? "text-emerald-300 font-bold" : "text-rose-300 font-bold"}>
+                          {item.fromSignName} (H{item.fromHouseNumber}): {item.fromBindus}/8
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-slate-300 leading-relaxed">{item.interpretation}</p>
+                  </div>
+                ))}
+              </div>
+
+              {/* 4. Mercury Speech & Debate (H2 >= 6) + Contributor-Trait Remedy */}
+              <div className="glass-panel p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-800 pb-3">
+                  <div>
+                    <h3 className="text-sm font-extrabold text-emerald-300 uppercase tracking-wider">
+                      🎙️ Mercury Speech, Debate & Prastara Trait Remedy
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      2nd House ({prastaraSecrets.mercurySpeech.secondHouseSignName}) in Mercury&apos;s BAV • 6+ = Natural Debate Mastery
+                    </p>
+                  </div>
+                  <span className="text-xs font-mono font-black px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                    {prastaraSecrets.mercurySpeech.mercuryH2Bindus} / 8
+                  </span>
+                </div>
+
+                <div className="text-xs font-bold text-amber-300">{prastaraSecrets.mercurySpeech.eloquenceTier}</div>
+                <p className="text-xs text-slate-300 leading-relaxed">{prastaraSecrets.mercurySpeech.verdict}</p>
+
+                <div className="space-y-2 max-h-[240px] overflow-y-auto custom-scrollbar pr-1">
+                  <span className="text-[10.5px] font-bold uppercase text-slate-400 block">
+                    Planets Contributing Bindus in H2 (Cultivate These Vocal Traits):
+                  </span>
+                  {prastaraSecrets.mercurySpeech.contributingPlanets.map((cp) => (
+                    <div key={cp.lord} className="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-[11px]">
+                      <div className="font-bold text-emerald-300">
+                        {cp.lord} (Bindu 1) — {cp.traitTitle}
+                      </div>
+                      <p className="text-slate-300 mt-0.5">{cp.cultivationAdvice}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================ */}
+      {/* TAB 3: DASHA, TRANSIT & KAKSHYA TIMING */}
+      {/* ================================================================ */}
+      {hubTab === "timing" && (
+        <div className="flex flex-col gap-6">
+          {/* 1. Active Vimshottari Dasha 3-Pillar BAV Scorecard */}
+          <div className="glass-panel p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-amber-300 uppercase tracking-wider">
+                  ⏳ Active Vimshottari Dasha — 3-Pillar BAV Delivery Scorecard
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  R.C. Dadwal Rule: Strong Dasha delivery requires ≥5 bindus in Own BAV, solid Owned Houses BAV, and ≥5 in the 10th from the Dasha lord
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAllDashaMatrix((v) => !v)}
+                className="text-xs font-bold px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-200 hover:border-amber-500/50 cursor-pointer"
+              >
+                {showAllDashaMatrix ? "Hide 7-Planet Table" : "Compare All 7 Planets"}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              {renderDashaCard("Active Mahadasha (MD)", "Macro Era", activeDashas.mahadasha, rotatedMd, "border-amber-500/40")}
+              {renderDashaCard("Active Antardasha (AD)", "Sub-Period", activeDashas.antardasha, rotatedAd, "border-purple-500/40")}
+              {renderDashaCard("Active Pratyantardasha (PD)", "Trigger Window", activeDashas.pratyantardasha, rotatedPd, "border-cyan-500/40")}
+            </div>
+
+            {showAllDashaMatrix && (
+              <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
+                <table className="w-full text-left text-xs font-mono border-collapse">
+                  <thead>
+                    <tr className="bg-slate-900 text-slate-400 border-b border-slate-800">
+                      <th className="p-2.5">Planet</th>
+                      <th className="p-2.5 text-center">Own Natal (≥5)</th>
+                      <th className="p-2.5 text-center">Owned Houses</th>
+                      <th className="p-2.5 text-center">10th From Lord (≥5)</th>
+                      <th className="p-2.5 text-center">Rotated K+T (&gt;24)</th>
+                      <th className="p-2.5 text-right">Delivery Tier</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {allSevenPlanetDashaBav.map((row) => {
+                      const rot = rotatedByPlanet.get(row.dashaPlanet);
+                      return (
+                        <tr key={row.dashaPlanet} className="hover:bg-slate-900/50">
+                          <td className="p-2.5 font-bold text-slate-100 font-sans">
+                            {row.dashaPlanet} (H{row.natalHouseNumber})
+                            {rot?.hasDignityParadox && (
+                              <span className="ml-1.5 text-[9px] px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-500/40">
+                                Paradox
+                              </span>
+                            )}
+                          </td>
+                          <td className={`p-2.5 text-center font-bold ${row.ownPlacementBindus === 0 ? "text-rose-400" : row.ownPlacementPass ? "text-emerald-400" : "text-slate-300"}`}>
+                            {row.ownPlacementBindus}/8
+                          </td>
+                          <td className="p-2.5 text-center text-slate-300">
+                            {row.ownedHouses.map((o) => `H${o.houseNumber}:${o.bindus}`).join(", ")} (avg {row.ownedHousesAverage})
+                          </td>
+                          <td className={`p-2.5 text-center font-bold ${row.tenthFromPlanetBindus === 0 ? "text-rose-400" : row.tenthFromPlanetPass ? "text-emerald-400" : "text-slate-300"}`}>
+                            {row.tenthFromPlanetBindus}/8 (H{row.tenthFromPlanetHouseFromLagna})
+                          </td>
+                          <td className={`p-2.5 text-center font-bold ${rot?.passesHalfThreshold ? "text-emerald-400" : "text-amber-300"}`}>
+                            {rot ? `${rot.rotatedKendraTrikonaBindus}/${rot.planetTotalBindus} (${rot.rotatedPercent}%)` : "—"}
+                          </td>
+                          <td className="p-2.5 text-right font-sans font-bold text-slate-200">
+                            {row.deliveryTier} ({row.pillarsPassed}/3)
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Live Transit SAV (<28 / >=28), Own BAV & 8-Kakshya Matrix */}
+          <div className="glass-panel p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-cyan-300 uppercase tracking-wider">
+                  🪐 Live Transit SAV, Own BAV & 8-Kakshya Micro-Zones
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Current sky ({liveNow.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}) evaluated against your natal SAV (28-benchmark), BAV & 3°45&apos; Prastaraka Kakshya
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+              {transitAshtakavarga.map((t) => {
+                const signalStyle =
+                  t.overallSignal === "Critical Zero-Bindu"
+                    ? "border-rose-500/70 bg-rose-950/35"
+                    : t.overallSignal === "Heavy Drag"
+                    ? "border-rose-500/40 bg-rose-950/20"
+                    : t.overallSignal === "Peak Support"
+                    ? "border-emerald-500/60 bg-emerald-950/25"
+                    : t.overallSignal === "Supportive"
+                    ? "border-amber-500/40 bg-amber-950/15"
+                    : "border-slate-800 bg-slate-900/60";
 
                 return (
-                  <div
-                    key={r.index}
-                    className="p-2.5 rounded-xl border border-slate-800 bg-slate-900/60 hover:bg-slate-900 flex flex-col justify-between transition-all"
-                  >
+                  <div key={t.planetId} className={`p-3.5 rounded-xl border space-y-2 text-xs ${signalStyle}`}>
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-200">
-                        {r.symbol} {r.sanskritName}
-                      </span>
-                      <span className="text-[9px] px-1 py-0.5 rounded bg-slate-950 text-slate-400 font-mono">
-                        H{houseNum}
+                      <div className="font-extrabold text-slate-100 flex items-center gap-1.5">
+                        <span>{t.planetSymbol}</span>
+                        <span>{t.planetId}</span>
+                      </div>
+                      <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-200">
+                        {t.overallSignal}
                       </span>
                     </div>
 
-                    <div className="flex items-end justify-between mt-2">
-                      <span className="text-[9px] text-slate-500 uppercase font-medium">
-                        {r.englishName}
+                    <div className="text-[11px] font-mono text-slate-300">
+                      H{t.transitHouseFromLagna} • {t.transitSignName} ({t.transitDegreeInSign.toFixed(1)}°)
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 font-mono text-[10.5px]">
+                      <div className="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800">
+                        <span className="text-[9px] text-slate-400 block font-sans">House SAV</span>
+                        <span className={t.isSavAbove28 ? "text-emerald-300 font-bold" : "text-rose-300 font-bold"}>
+                          {t.savBindus} {t.isSavAbove28 ? "(≥28)" : "(<28)"}
+                        </span>
+                      </div>
+                      <div className="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800">
+                        <span className="text-[9px] text-slate-400 block font-sans">Own BAV</span>
+                        <span
+                          className={
+                            t.bavBindus === 0
+                              ? "text-rose-300 font-black"
+                              : t.bavBindus >= 5
+                              ? "text-emerald-300 font-bold"
+                              : "text-amber-300 font-bold"
+                          }
+                        >
+                          {t.bavBindus}/8 {t.bavBindus === 0 ? "SHUNYA" : ""}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="p-1.5 rounded-lg bg-slate-950/70 border border-slate-800 text-[10px] font-mono flex items-center justify-between">
+                      <span className="text-cyan-300">
+                        K#{t.kakshya.kakshyaNumber} {t.kakshya.lord}
                       </span>
-                      <span className={`px-2 py-0.5 rounded-lg border font-mono font-extrabold text-xs ${badgeStyle}`}>
-                        {binduCount} pts
+                      <span className={t.kakshyaHasBindu ? "text-emerald-400 font-bold" : "text-slate-500"}>
+                        {t.kakshyaHasBindu ? "Bindu ✓" : "No Bindu ✕"}
                       </span>
                     </div>
                   </div>
                 );
               })}
             </div>
+            {/* Annual House Progression (1 House/Year) + Live Jupiter Transit Overlay */}
+            <div className="p-4 rounded-xl bg-indigo-950/25 border border-indigo-500/40 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-extrabold text-indigo-300">
+                  📅 Annual Progression (Year {annualGrowth.currentLifeYear} • House {annualGrowth.activeAnnualHouse} {annualGrowth.activeAnnualSignName}) + Live Jupiter SAV/BAV
+                </div>
+                <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-200 border border-indigo-500/40">
+                  {annualGrowth.growthRating}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2 font-mono text-[10.5px]">
+                <span className={`px-2 py-0.5 rounded border ${annualGrowth.isAnnualHouseStrong ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40" : "bg-amber-950/60 text-amber-300 border-amber-500/40"}`}>
+                  Active H{annualGrowth.activeAnnualHouse} SAV: {annualGrowth.activeHouseSavBindus} {annualGrowth.isAnnualHouseStrong ? "(≥28)" : "(<28)"}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-slate-950 text-amber-300 border border-slate-700">
+                  Jupiter Transit: H{annualGrowth.jupiterTransitHouse} ({annualGrowth.jupiterTransitSignName}) • BAV {annualGrowth.jupiterTransitBavBindus}/8 • SAV {annualGrowth.jupiterTransitSignSav}
+                </span>
+                <span className={`px-2 py-0.5 rounded border ${annualGrowth.jupiterAspectsOrOccupiesAnnualHouse ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40" : "bg-slate-900 text-slate-400 border-slate-700"}`}>
+                  {annualGrowth.jupiterRelationLabel}
+                </span>
+              </div>
+            </div>
           </div>
 
-          {/* 🧭 DIRECTIONAL STRENGTH (DIK-SHUDDHI / DIG-BALA) IN ASHTAKAVARGA */}
+          {/* 3. Marriage-Time Kakshya Dynamics Analyzer */}
+          <div className="glass-panel p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-pink-300 uppercase tracking-wider">
+                  💍 Marriage-Time Kakshya Dynamics Analyzer (BVB Rule)
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Evaluate any wedding date & time: Saturn (emotional distance), Jupiter (harmony), Mars (&ldquo;two commanders-in-chief&rdquo;), Sun (ego clashes), plus Moon BAV ≥5 Muhurta check
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-[10px] text-slate-400 font-bold uppercase" htmlFor="marriage-kakshya-dt">
+                  Wedding Date & Time:
+                </label>
+                <input
+                  id="marriage-kakshya-dt"
+                  type="datetime-local"
+                  value={marriageDateTimeStr}
+                  onChange={(e) => setMarriageDateTimeStr(e.target.value)}
+                  className="bg-slate-900 border border-slate-700 text-slate-100 text-xs rounded-xl px-2.5 py-1.5 font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setMarriageDateTimeStr(formatLocalDateTimeInput(new Date()))}
+                  className="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-amber-300 hover:border-amber-500/50 cursor-pointer"
+                >
+                  Use Now
+                </button>
+              </div>
+            </div>
+
+            {marriageKakshyaReport && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {[
+                    marriageKakshyaReport.vivahaLagna,
+                    marriageKakshyaReport.marriageVenus,
+                    marriageKakshyaReport.marriageMoon,
+                  ].map((pt) => {
+                    const toneColor =
+                      pt.profile.tone === "Harmonious"
+                        ? "border-emerald-500/40 bg-emerald-950/20"
+                        : pt.profile.tone === "Balanced"
+                        ? "border-sky-500/40 bg-sky-950/20"
+                        : "border-amber-500/40 bg-amber-950/20";
+
+                    return (
+                      <div key={pt.entityLabel} className={`p-4 rounded-xl border space-y-2 text-xs ${toneColor}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] uppercase font-bold text-slate-400">{pt.entityLabel}</span>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-950 text-amber-300 border border-slate-800">
+                            K#{pt.kakshya.kakshyaNumber} • {pt.kakshya.lord}
+                          </span>
+                        </div>
+                        <div className="text-sm font-black text-slate-100">{pt.profile.archetype}</div>
+                        <div className="text-[10.5px] font-mono text-slate-300">
+                          {pt.signName} {pt.kakshya.degreeInSign.toFixed(2)}° • BAV: <strong>{pt.bavBindusInSign}/8</strong> •{" "}
+                          <span className={pt.hasPrastarakaBindu ? "text-emerald-400" : "text-rose-400"}>
+                            {pt.hasPrastarakaBindu ? "Prastaraka Bindu ✓" : "No Bindu ✕"}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-300 leading-relaxed">{pt.profile.relationalDynamic}</p>
+                        <p className="text-[10.5px] text-slate-400">
+                          <strong className="text-slate-200">Guidance:</strong> {pt.profile.practicalCounsel}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-xs text-slate-200">
+                  <strong className="text-amber-300">Marriage Kakshya Synthesis: </strong>
+                  {marriageKakshyaReport.overallMaritalKakshyaVerdict}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================ */}
+      {/* TAB 4: DIRECTIONS & PLOT VASTU (Existing Directional Panels Organized) */}
+      {/* ================================================================ */}
+      {hubTab === "directions" && (
+        <div className="flex flex-col gap-6">
+          {/* Entity Switcher for Directional Strength */}
+          <div className="flex overflow-x-auto snap-scroll-x no-scrollbar items-center gap-2 pb-1.5">
+            {grahaOptions.map((opt) => {
+              const isSelected = selectedGraha === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSelectedGraha(opt.id)}
+                  style={{
+                    borderColor: isSelected ? opt.color : undefined,
+                    color: isSelected ? "#030712" : undefined,
+                    backgroundColor: isSelected ? opt.color : undefined,
+                  }}
+                  className={`snap-item px-3 sm:px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all shadow-md flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+                    isSelected
+                      ? "shadow-lg scale-105"
+                      : "bg-slate-900/90 text-slate-300 border border-slate-800 hover:border-slate-600 hover:text-white"
+                  }`}
+                >
+                  <span>{opt.symbol}</span>
+                  <span>{opt.name}</span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="glass-panel p-4 md:p-6 rounded-2xl border border-slate-800 shadow-2xl bg-slate-950/85 space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
               <div>
@@ -324,7 +1776,6 @@ export default function AshtakavargaView() {
                 </p>
               </div>
 
-              {/* Best Direction Trophy Badge */}
               <div className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500/20 via-yellow-500/10 to-amber-500/20 border border-amber-500/50 shadow-lg text-right">
                 <span className="text-[9px] uppercase font-bold text-amber-400 block tracking-wider">
                   {selectedGraha === "Lagna"
@@ -352,7 +1803,6 @@ export default function AshtakavargaView() {
               </div>
             </div>
 
-            {/* 4 Cardinal Direction Cards (East, South, West, North) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {(activeDetail
                 ? [
@@ -423,7 +1873,7 @@ export default function AshtakavargaView() {
                     key={dirItem.name}
                     className={`p-4 rounded-2xl border transition-all flex flex-col justify-between ${
                       isWinner
-                        ? "bg-gradient-to-b from-amber-950/40 to-slate-950/90 border-amber-500/70 shadow-2xl ring-1 ring-amber-500/30 scale-[1.02]"
+                        ? "bg-gradient-to-b from-amber-950/40 to-slate-950/90 border-amber-500/70 shadow-2xl ring-1 ring-amber-500/30"
                         : "bg-slate-900/60 border-slate-800 hover:border-slate-700"
                     }`}
                   >
@@ -441,24 +1891,19 @@ export default function AshtakavargaView() {
 
                         <span
                           className={`text-[10px] px-2 py-0.5 rounded-full font-bold font-mono ${
-                            isWinner
-                              ? "bg-amber-500 text-slate-950"
-                              : "bg-slate-800 text-slate-400"
+                            isWinner ? "bg-amber-500 text-slate-950" : "bg-slate-800 text-slate-400"
                           }`}
                         >
                           {isWinner ? "🏆 Best" : "Direction"}
                         </span>
                       </div>
 
-                      {/* Bindu Count & Houses */}
                       <div className="mt-3.5 flex items-baseline justify-between border-b border-slate-800/80 pb-2">
                         <div>
                           <span className="text-2xl font-extrabold text-slate-100 font-mono">{dirItem.bindus}</span>
                           <span className="text-xs text-slate-400 ml-1">/ {dirItem.total} Bindus</span>
                         </div>
-                        <span className="text-xs font-bold font-mono text-amber-300">
-                          {percentage}%
-                        </span>
+                        <span className="text-xs font-bold font-mono text-amber-300">{percentage}%</span>
                       </div>
 
                       <div className="mt-2 text-[10.5px] text-slate-400 font-mono">
@@ -468,10 +1913,11 @@ export default function AshtakavargaView() {
                       </div>
                     </div>
 
-                    {/* Specific Planet Recommendation Banner */}
                     {activeDetail && isWinner && (
                       <div className="mt-3 p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[10px] text-amber-200">
-                        <span className="font-bold text-amber-400 block mb-0.5">🌟 Auspicious Focus for {activeDetail.sanskritName}:</span>
+                        <span className="font-bold text-amber-400 block mb-0.5">
+                          🌟 Auspicious Focus for {activeDetail.sanskritName}:
+                        </span>
                         <span>{activeDetail.directional.purpose}</span>
                       </div>
                     )}
@@ -480,7 +1926,7 @@ export default function AshtakavargaView() {
               })}
             </div>
 
-            {/* 🏡 Auspicious Plot & Land Purchase Direction (वास्तु भूमि क्रय श्रेष्ठ दिशा) */}
+            {/* Auspicious Plot & Land Purchase Direction */}
             <div className="p-4 md:p-5 rounded-2xl border border-emerald-500/50 bg-gradient-to-r from-emerald-950/40 via-slate-950/80 to-amber-950/30 shadow-xl space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-500/30 pb-3">
                 <div className="flex items-center gap-2">
@@ -500,7 +1946,9 @@ export default function AshtakavargaView() {
                     Prime Plot Direction
                   </span>
                   <span className="text-base font-extrabold text-emerald-300 font-mono flex items-center justify-end gap-1.5">
-                    <span>{avResult.lagnaPlotPurchase.bestDirection} ({avResult.lagnaPlotPurchase.sanskritName.split(" ")[0]})</span>
+                    <span>
+                      {avResult.lagnaPlotPurchase.bestDirection} ({avResult.lagnaPlotPurchase.sanskritName.split(" ")[0]})
+                    </span>
                     <span className="text-xs px-2 py-0.5 rounded bg-emerald-500 text-slate-950 font-bold ml-1">
                       {avResult.lagnaPlotPurchase.bestBindus} Bindus
                     </span>
@@ -508,7 +1956,6 @@ export default function AshtakavargaView() {
                 </div>
               </div>
 
-              {/* Recommendation Callout */}
               <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 text-xs text-slate-200 leading-relaxed shadow-inner">
                 <span className="font-bold text-amber-300 block mb-1">
                   ⭐ Classical Parashari & Vastu Recommendation:
@@ -516,7 +1963,6 @@ export default function AshtakavargaView() {
                 {avResult.lagnaPlotPurchase.plotPurchaseRecommendation}
               </div>
 
-              {/* 4 Direction Ranking Breakdown */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 {avResult.lagnaPlotPurchase.directionalRankings.map((rk) => (
                   <div
@@ -552,9 +1998,7 @@ export default function AshtakavargaView() {
                         <span className="text-[11px] text-amber-300 font-bold">{rk.percentage}%</span>
                       </div>
 
-                      <p className="mt-1.5 text-[10.5px] text-slate-300 leading-snug">
-                        {rk.plotVerdict}
-                      </p>
+                      <p className="mt-1.5 text-[10.5px] text-slate-300 leading-snug">{rk.plotVerdict}</p>
                     </div>
 
                     {rk.rank === 1 && rk.vastuGuidelines.length > 0 && (
@@ -572,159 +2016,8 @@ export default function AshtakavargaView() {
               </div>
             </div>
           </div>
-
-          {/* Detailed 8-Contributor Benefic Matrix (For Selected Graha or Full SAV Table) */}
-          <div className="glass-panel p-4 md:p-6 rounded-2xl border border-slate-800 shadow-2xl bg-slate-950/80 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-extrabold text-sm text-slate-100 uppercase tracking-wider">
-                {selectedGraha === "SAV"
-                  ? "7-Graha Sarvashtakavarga Master Matrix + Lagna BAV"
-                  : `Contributor Matrix for ${activeDetail?.sanskritName} (${activeDetail?.totalBindus} Bindus)`}
-              </h3>
-            </div>
-
-            <div className="overflow-x-auto custom-scrollbar">
-              {selectedGraha === "SAV" ? (
-                /* Master SAV Matrix: 7 Grahas x 12 Rashis */
-                <table className="w-full text-left text-xs border-collapse font-mono">
-                  <thead>
-                    <tr className="border-b border-slate-800 text-slate-400 bg-slate-900/80">
-                      <th className="p-2 font-bold">Graha / Lagna</th>
-                      {RASHIS.map((r) => (
-                        <th key={r.index} className="p-2 text-center">
-                          {r.symbol} {r.sanskritName.slice(0, 3)}
-                        </th>
-                      ))}
-                      <th className="p-2 text-right text-amber-400 font-bold">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/60">
-                    {Object.values(avResult.bav)
-                      .filter((b) => b.planetId !== "Lagna")
-                      .map((bav) => (
-                        <tr key={bav.planetId} className="hover:bg-slate-900/50">
-                          <td className="p-2 font-bold flex items-center gap-1.5" style={{ color: bav.color }}>
-                            <span>{bav.symbol}</span>
-                            <span>{bav.sanskritName}</span>
-                          </td>
-                          {bav.rashiBindus.map((pts, idx) => (
-                            <td key={idx} className="p-2 text-center text-slate-200">
-                              {pts}
-                            </td>
-                          ))}
-                          <td className="p-2 text-right font-bold text-amber-300">
-                            {bav.totalBindus}
-                          </td>
-                        </tr>
-                      ))}
-                    {/* Grand Total SAV Row (Strict 337 Parashari standard) */}
-                    <tr className="border-t-2 border-amber-500/50 bg-amber-500/10 font-extrabold">
-                      <td className="p-2 text-amber-400">SAV Total (7 Grahas)</td>
-                      {avResult.sarvaRashiBindus.map((pts, idx) => (
-                        <td
-                          key={idx}
-                          className={`p-2 text-center ${
-                            pts >= 28 ? "text-emerald-400 font-bold" : "text-rose-400"
-                          }`}
-                        >
-                          {pts}
-                        </td>
-                      ))}
-                      <td className="p-2 text-right text-amber-400 text-sm font-extrabold">
-                        337
-                      </td>
-                    </tr>
-                    {/* Dedicated Lagna BAV Row (49 Bindus for Vitality & Plot Purchase) */}
-                    {avResult.bav["Lagna"] && (
-                      <tr className="border-t border-emerald-500/40 bg-emerald-950/20 font-bold">
-                        <td className="p-2 text-emerald-400 flex items-center gap-1.5">
-                          <span>Asc</span>
-                          <span>Lagna BAV (Ascendant)</span>
-                        </td>
-                        {avResult.bav["Lagna"].rashiBindus.map((pts, idx) => (
-                          <td key={idx} className="p-2 text-center text-emerald-300 font-extrabold">
-                            {pts}
-                          </td>
-                        ))}
-                        <td className="p-2 text-right text-emerald-400 font-extrabold">
-                          49
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              ) : activeDetail ? (
-                /* Single Graha Contributor Breakdown: 8 Contributors x 12 Rashis */
-                <table className="w-full text-left text-xs border-collapse font-mono">
-                  <thead>
-                    <tr className="border-b border-slate-800 text-slate-400 bg-slate-900/80">
-                      <th className="p-2 font-bold">Contributor</th>
-                      {RASHIS.map((r) => (
-                        <th key={r.index} className="p-2 text-center">
-                          {r.symbol} {r.sanskritName.slice(0, 3)}
-                        </th>
-                      ))}
-                      <th className="p-2 text-right text-amber-400 font-bold">Sum</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/60">
-                    {[
-                      { key: "sun", label: "Sun (Surya)", color: "#FFB300" },
-                      { key: "moon", label: "Moon (Chandra)", color: "#E0E0E0" },
-                      { key: "mars", label: "Mars (Mangala)", color: "#E53935" },
-                      { key: "mercury", label: "Mercury (Budha)", color: "#43A047" },
-                      { key: "jupiter", label: "Jupiter (Guru)", color: "#FFD54F" },
-                      { key: "venus", label: "Venus (Shukra)", color: "#F06292" },
-                      { key: "saturn", label: "Saturn (Shani)", color: "#5C6BC0" },
-                      { key: "lagna", label: "Lagna (Ascendant)", color: "#10B981" },
-                    ].map((contrib) => {
-                      const row = activeDetail.matrix[contrib.key] || [];
-                      const rowSum = row.reduce((a, b) => a + b, 0);
-                      return (
-                        <tr key={contrib.key} className="hover:bg-slate-900/50">
-                          <td className="p-2 font-bold" style={{ color: contrib.color }}>
-                            {contrib.label}
-                          </td>
-                          {row.map((val, idx) => (
-                            <td
-                              key={idx}
-                              className={`p-2 text-center ${
-                                val === 1 ? "text-emerald-400 font-bold" : "text-slate-600"
-                              }`}
-                            >
-                              {val === 1 ? "1" : "0"}
-                            </td>
-                          ))}
-                          <td className="p-2 text-right text-amber-300 font-bold">
-                            {rowSum}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {/* Target Graha Total Row */}
-                    <tr className="border-t-2 border-amber-500/50 bg-amber-500/10 font-extrabold">
-                      <td className="p-2 text-amber-400">{activeDetail.sanskritName} Total</td>
-                      {activeDetail.rashiBindus.map((pts, idx) => (
-                        <td
-                          key={idx}
-                          className={`p-2 text-center ${
-                            pts >= 4 ? "text-emerald-400 font-bold" : "text-rose-400"
-                          }`}
-                        >
-                          {pts}
-                        </td>
-                      ))}
-                      <td className="p-2 text-right text-amber-400 text-sm font-extrabold">
-                        {activeDetail.totalBindus}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              ) : null}
-            </div>
-          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

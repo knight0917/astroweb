@@ -6,8 +6,15 @@
  * - Precision Shodhya Pinda (Rashi & Graha Gunakaras) & 8 Kakshyas System
  */
 
-import { EphemerisResult, PatelAshtakavargaAnalysis, ShodhyaPindaReport, KakshyaZoneItem } from "./types";
-import { calculateAshtakavarga, BAV_RULES, ContributorRule } from "./ashtakavarga";
+import {
+  EphemerisResult,
+  PatelAshtakavargaAnalysis,
+  ShodhyaPindaReport,
+  KakshyaZoneItem,
+  PlanetKakshyaDetail,
+} from "./types";
+import { RASHI_NAMES } from "./constants";
+import { calculateAshtakavarga } from "./ashtakavarga";
 
 export const RASHI_GUNAKARAS = [7, 10, 8, 4, 10, 5, 7, 8, 9, 5, 11, 12]; // Aries to Pisces
 export const GRAHA_GUNAKARAS: Record<string, number> = {
@@ -153,14 +160,17 @@ export function calculateShodhyaPinda(
   };
 }
 
-export function evaluatePatelAshtakavarga(ephemeris: EphemerisResult): PatelAshtakavargaAnalysis {
+export function evaluatePatelAshtakavarga(
+  ephemeris: EphemerisResult,
+  transitEphemeris?: EphemerisResult
+): PatelAshtakavargaAnalysis {
   const av = calculateAshtakavarga(ephemeris);
   const mainPlanets = ["Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn"];
 
   const planetSignPositions: Record<string, number> = {};
   mainPlanets.forEach((p) => {
     const lon = ephemeris.planets[p]?.siderealLongitude || 0;
-    planetSignPositions[p] = Math.floor(lon / 30);
+    planetSignPositions[p] = Math.floor((((lon % 360) + 360) % 360) / 30);
   });
 
   const shodhyaPindas: ShodhyaPindaReport[] = mainPlanets.map((pName) => {
@@ -183,60 +193,83 @@ export function evaluatePatelAshtakavarga(ephemeris: EphemerisResult): PatelAsht
   });
 
   // ----------------------------------------------------
-  // 4. THE 8 KAKSHYAS EVALUATOR (3°45' Micro-Transit Zones)
+  // 4. THE 8 KAKSHYAS EVALUATOR (3°45' Micro-Transit Zones — All 7 Classical Planets)
+  // Uses live transitEphemeris when provided (falls back safely to natal ephemeris)
   // ----------------------------------------------------
-  const moonLon = ephemeris.planets.Moon?.siderealLongitude || 0;
-  const moonSignIdx = Math.floor(moonLon / 30);
-  const moonDegInSign = moonLon % 30;
-  const currentKakshyaIdx = Math.min(7, Math.floor(moonDegInSign / 3.75));
-  const moonBavRules = BAV_RULES.Moon;
-  const ascSignIdx = Math.floor(ephemeris.ascendant.siderealLongitude / 30);
+  const activeEphem = transitEphemeris ?? ephemeris;
+  const usesLiveTransit = Boolean(transitEphemeris);
 
-  const kakshyas: KakshyaZoneItem[] = KAKSHYA_LORDS.map((lord, idx) => {
-    const startDeg = (idx * 3.75).toFixed(2);
-    const endDeg = ((idx + 1) * 3.75).toFixed(2);
-    const isCurrent = idx === currentKakshyaIdx;
+  const buildPlanetKakshyaDetail = (targetPlanet: string): PlanetKakshyaDetail => {
+    const targetLon = (((activeEphem.planets[targetPlanet]?.siderealLongitude || 0) % 360) + 360) % 360;
+    const targetSignIdx = Math.floor(targetLon / 30);
+    const degInSign = targetLon % 30;
+    const currentKakshyaIdx = Math.min(7, Math.floor(degInSign / 3.75));
+    const bavMatrix = av.bav[targetPlanet]?.matrix;
 
-    const contributorKey = (lord === "Ascendant" ? "lagna" : lord.toLowerCase()) as keyof ContributorRule;
-    const contributorSignIdx =
-      lord === "Ascendant"
-        ? ascSignIdx
-        : Math.floor((ephemeris.planets[lord]?.siderealLongitude || 0) / 30);
-    const houseOffsetFromContributor = ((moonSignIdx - contributorSignIdx + 12) % 12) + 1;
-    const hasRealBindu = moonBavRules[contributorKey]?.includes(houseOffsetFromContributor) ?? false;
+    const zones: KakshyaZoneItem[] = KAKSHYA_LORDS.map((lord, idx) => {
+      const startDeg = (idx * 3.75).toFixed(2);
+      const endDeg = ((idx + 1) * 3.75).toFixed(2);
+      const isCurrent = idx === currentKakshyaIdx;
 
-    const occupying: string[] = [];
-    for (const pName of ["Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Rahu", "Ketu"]) {
-      const p = ephemeris.planets[pName];
-      if (!p) continue;
-      if (Math.floor(p.siderealLongitude / 30) === moonSignIdx) {
-        const pKakshya = Math.min(7, Math.floor((p.siderealLongitude % 30) / 3.75));
-        if (pKakshya === idx) {
-          occupying.push(pName === "Moon" ? "Moon (Mind / Flow)" : pName);
+      const contributorKey = lord === "Ascendant" ? "lagna" : lord.toLowerCase();
+      const hasRealBindu = bavMatrix?.[contributorKey]?.[targetSignIdx] === 1;
+
+      const occupying: string[] = [];
+      for (const pName of ["Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Rahu", "Ketu"]) {
+        const p = activeEphem.planets[pName];
+        if (!p) continue;
+        const pNorm = ((p.siderealLongitude % 360) + 360) % 360;
+        if (Math.floor(pNorm / 30) === targetSignIdx) {
+          const pKakshya = Math.min(7, Math.floor((pNorm % 30) / 3.75));
+          if (pKakshya === idx) {
+            occupying.push(pName === targetPlanet ? `${pName} (${usesLiveTransit ? "Live Transit" : "Natal"})` : pName);
+          }
         }
       }
-    }
 
+      return {
+        kakshyaNumber: idx + 1,
+        degreeSpan: `${startDeg}° - ${endDeg}°`,
+        governingLord: lord,
+        hasBeneficBindu: hasRealBindu,
+        currentTransitingPlanets: occupying,
+        transitActivationStatus: isCurrent
+          ? `🔥 Active ${usesLiveTransit ? "Transit" : "Natal"} Kakshya (${targetPlanet} in ${RASHI_NAMES[targetSignIdx].englishName}): Governed by ${lord} (${hasRealBindu ? "Prastaraka Bindu Present — Auspicious Fruit" : "Bindu-Shunya — Restrained Output"}).`
+          : `${hasRealBindu ? "Benefic Bindu Ready (1)" : "No Bindu (0)"} — awaits ${targetPlanet} transit through ${startDeg}°–${endDeg}°.`,
+      };
+    });
+
+    const activeZone = zones[currentKakshyaIdx];
     return {
-      kakshyaNumber: idx + 1,
-      degreeSpan: `${startDeg}° - ${endDeg}°`,
-      governingLord: lord,
-      hasBeneficBindu: hasRealBindu,
-      currentTransitingPlanets: occupying,
-      transitActivationStatus: isCurrent
-        ? `🔥 Active Transit Kakshya: Governed by ${lord} (${hasRealBindu ? "Prastaraka Bindu Present — Auspicious Fruit" : "Bindu-Shunya — Restrained Output"}).`
-        : `Dormant Kakshya until activated by transit trigger.`,
+      planetName: targetPlanet,
+      signIndex: targetSignIdx,
+      signName: RASHI_NAMES[targetSignIdx].englishName,
+      degreeInSign: Math.round(degInSign * 100) / 100,
+      activeKakshyaNumber: currentKakshyaIdx + 1,
+      activeKakshyaLord: KAKSHYA_LORDS[currentKakshyaIdx],
+      activeHasBeneficBindu: activeZone.hasBeneficBindu,
+      kakshyas: zones,
     };
-  });
+  };
+
+  const planetKakshyas: Record<string, PlanetKakshyaDetail> = {};
+  for (const pName of mainPlanets) {
+    planetKakshyas[pName] = buildPlanetKakshyaDetail(pName);
+  }
+
+  const moonDetail = planetKakshyas.Moon;
+  const kakshyas = moonDetail.kakshyas;
 
   const topPinda = [...vitalPlanetaryPindas].sort((a, b) => b.pinda - a.pinda)[0];
 
-  const masterPatelSynthesis = `C.S. Patel Ashtakavarga Shodhana computes a total Sarvashtaka Shodhya Pinda of **${sarvashtakaShodhyaPindaTotal} points**. Highest individual karmic vitality is anchored in **${topPinda.planet} (${topPinda.pinda} Pinda Points - ${topPinda.strengthTier})**. Current transit Moon activates Kakshya #${currentKakshyaIdx + 1} (${KAKSHYA_LORDS[currentKakshyaIdx]}).`;
+  const masterPatelSynthesis = `C.S. Patel Ashtakavarga Shodhana computes a total Sarvashtaka Shodhya Pinda of **${sarvashtakaShodhyaPindaTotal} points**. Highest individual karmic vitality is anchored in **${topPinda.planet} (${topPinda.pinda} Pinda Points - ${topPinda.strengthTier})**. ${usesLiveTransit ? "Live Transit" : "Natal"} Moon (${moonDetail.signName} ${moonDetail.degreeInSign}°) activates Kakshya #${moonDetail.activeKakshyaNumber} (${moonDetail.activeKakshyaLord} — ${moonDetail.activeHasBeneficBindu ? "Bindu Present" : "Bindu-Shunya"}).`;
 
   return {
     shodhyaPindas,
     sarvashtakaShodhyaPindaTotal,
     kakshyas,
+    planetKakshyas,
+    usesLiveTransit,
     vitalPlanetaryPindas,
     masterPatelSynthesis,
   };
