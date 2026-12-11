@@ -180,17 +180,19 @@ export function evaluatePatelAshtakavarga(
 
   const sarvashtakaShodhyaPindaTotal = shodhyaPindas.reduce((acc, p) => acc + p.shodhyaPinda, 0);
 
-  const vitalPlanetaryPindas = shodhyaPindas.map((p) => {
-    let tier = "Moderate Karmic Yield";
-    if (p.shodhyaPinda > 120) tier = "Supreme Karmic Yield (Parijata Pinda)";
-    else if (p.shodhyaPinda > 90) tier = "Fortified Karmic Yield";
-    else if (p.shodhyaPinda < 60) tier = "Lean Karmic Yield (Demands Pariharas)";
-    return {
-      planet: p.planetName,
-      pinda: p.shodhyaPinda,
-      strengthTier: tier,
-    };
-  });
+  const vitalPlanetaryPindas = shodhyaPindas
+    .map((p) => {
+      let tier = "Moderate Karmic Yield";
+      if (p.shodhyaPinda > 120) tier = "Supreme Karmic Yield (Parijata Pinda)";
+      else if (p.shodhyaPinda > 90) tier = "Fortified Karmic Yield";
+      else if (p.shodhyaPinda < 60) tier = "Lean Karmic Yield (Demands Pariharas)";
+      return {
+        planet: p.planetName,
+        pinda: p.shodhyaPinda,
+        strengthTier: tier,
+      };
+    })
+    .sort((a, b) => b.pinda - a.pinda);
 
   // ----------------------------------------------------
   // 4. THE 8 KAKSHYAS EVALUATOR (3°45' Micro-Transit Zones — All 7 Classical Planets)

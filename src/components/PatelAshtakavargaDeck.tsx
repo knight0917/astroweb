@@ -7,11 +7,121 @@ import { evaluateShodhyaPindaNakshatraTriggers } from "../engine/ashtakavargaSec
 import { calculateVedicEphemeris } from "../engine/ephemeris";
 import { PatelAshtakavargaAnalysis } from "../engine/types";
 
+const PLANET_DOMAIN_MEANINGS: Record<string, string> = {
+  Sun: "Vitality, confidence, authority, father & public recognition",
+  Moon: "Mind, emotional peace, mother, home & public goodwill",
+  Mars: "Courage, property/real estate, drive & execution stamina",
+  Mercury: "Intellect, speech, commerce, learning & analytical skill",
+  Jupiter: "Wisdom, mentors, children, fortune & steady expansion",
+  Venus: "Relationships, comforts, arts, wealth flow & diplomacy",
+  Saturn: "Discipline, long-term career endurance, structure & duty",
+};
+
+function getPindaTierMeta(pinda: number) {
+  if (pinda > 120) {
+    return {
+      label: "Supreme (>120)",
+      shortEffect: "Powerhouse yield — strong, natural results during its Dasha & transits.",
+      badgeClass: "bg-emerald-500/20 text-emerald-300 border-emerald-500/50",
+      cardClass: "border-emerald-500/45 bg-emerald-950/15",
+      pindaClass: "text-emerald-300 bg-emerald-950/70 border-emerald-500/40",
+    };
+  }
+  if (pinda > 90) {
+    return {
+      label: "Strong (91–120)",
+      shortEffect: "Solid, reliable delivery with consistent effort.",
+      badgeClass: "bg-sky-500/20 text-sky-300 border-sky-500/45",
+      cardClass: "border-sky-500/35 bg-slate-900/70",
+      pindaClass: "text-sky-300 bg-sky-950/60 border-sky-500/35",
+    };
+  }
+  if (pinda >= 60) {
+    return {
+      label: "Moderate (60–90)",
+      shortEffect: "Balanced / average reserve — results match steady discipline.",
+      badgeClass: "bg-amber-500/20 text-amber-300 border-amber-500/45",
+      cardClass: "border-slate-800 bg-slate-900/60",
+      pindaClass: "text-amber-300 bg-amber-950/50 border-amber-500/35",
+    };
+  }
+  return {
+    label: "Lean (<60)",
+    shortEffect: "Lower post-reduction reserve — gains require patience, strategy & remedies.",
+    badgeClass: "bg-rose-500/20 text-rose-300 border-rose-500/45",
+    cardClass: "border-rose-500/40 bg-rose-950/15",
+    pindaClass: "text-rose-300 bg-rose-950/60 border-rose-500/40",
+  };
+}
+
+function getAyurdayaBand(units: number) {
+  if (units >= 17) {
+    return {
+      label: "Strong Vitality",
+      threshold: "≥17.0",
+      cls: "text-emerald-300 bg-emerald-950/60 border-emerald-500/40",
+      boxCls: "bg-emerald-950/25 border-emerald-500/35",
+      whatHappens: "Major protective shield — boosts stamina, resilience & faster recovery during its Dasha & transits.",
+    };
+  }
+  if (units >= 13) {
+    return {
+      label: "Good Vitality",
+      threshold: "13.0–16.9",
+      cls: "text-sky-300 bg-sky-950/60 border-sky-500/40",
+      boxCls: "bg-sky-950/20 border-sky-500/30",
+      whatHappens: "Dependable vitality cushion — gives steady physical & mental energy with smooth recovery.",
+    };
+  }
+  if (units >= 8.5) {
+    return {
+      label: "Moderate",
+      threshold: "8.5–12.9",
+      cls: "text-amber-300 bg-amber-950/60 border-amber-500/40",
+      boxCls: "bg-slate-950/60 border-slate-800",
+      whatHappens: "Balanced baseline energy — stays healthy when sleep, diet & daily routines remain consistent.",
+    };
+  }
+  return {
+    label: "Low Reserve",
+    threshold: "<8.5",
+    cls: "text-rose-300 bg-rose-950/60 border-rose-500/40",
+    boxCls: "bg-rose-950/25 border-rose-500/35",
+    whatHappens: "Lighter vitality cushion — avoid burnout & prioritize preventive rest during its tough transits.",
+  };
+}
+
+function getCombinedAyurdayaMeta(totalUnits: number) {
+  if (totalUnits >= 100) {
+    return {
+      label: "Strong Overall Vitality (≥100)",
+      cls: "text-emerald-300 bg-emerald-950/70 border-emerald-500/45",
+      whatHappens:
+        "High combined constitutional reserve across all 7 planets — supports durable stamina, strong bounce-back capacity & long-term endurance.",
+    };
+  }
+  if (totalUnits >= 75) {
+    return {
+      label: "Balanced Overall Vitality (75–99.9)",
+      cls: "text-sky-300 bg-sky-950/70 border-sky-500/45",
+      whatHappens:
+        "Healthy, balanced overall vitality reserve — steady health and resilience when paired with consistent daily habits.",
+    };
+  }
+  return {
+    label: "Lean Overall Reserve (<75)",
+    cls: "text-amber-300 bg-amber-950/70 border-amber-500/45",
+    whatHappens:
+      "Lighter combined reserve — benefits from pacing workload, stress management, preventive wellness & leaning on your highest-Pinda planets.",
+  };
+}
+
 export default function PatelAshtakavargaDeck() {
   const { ephemeris, location, ayanamsha, houseSystem, nodeType } = useAstroStore();
   const [activeTab, setActiveTab] = useState<"pindas" | "shodhana" | "kakshyas" | "mod27">("pindas");
   const [selectedPlanet, setSelectedPlanet] = useState<string>("Sun");
   const [kakshyaPlanet, setKakshyaPlanet] = useState<string>("Moon");
+  const [showPindaGuide, setShowPindaGuide] = useState<boolean>(false);
   const [liveDate] = useState<Date>(() => new Date());
 
   const transitEphemeris = useMemo(() => {
@@ -30,6 +140,29 @@ export default function PatelAshtakavargaDeck() {
 
   const activeKakshyaDetail = patelReport.planetKakshyas?.[kakshyaPlanet];
   const activeKakshyaList = activeKakshyaDetail?.kakshyas || patelReport.kakshyas;
+
+  const sortedShodhyaPindas = useMemo(() => {
+    return [...patelReport.shodhyaPindas].sort((a, b) => b.shodhyaPinda - a.shodhyaPinda);
+  }, [patelReport.shodhyaPindas]);
+
+  const topKarmicPlanet = sortedShodhyaPindas[0];
+  const headerMoonKakshya = patelReport.planetKakshyas?.Moon;
+  const totalAyurUnits = useMemo(() => {
+    return parseFloat(
+      patelReport.shodhyaPindas.reduce((sum, p) => sum + p.longevityAyurContributionYears, 0).toFixed(1)
+    );
+  }, [patelReport.shodhyaPindas]);
+
+  const combinedAyurMeta = useMemo(() => getCombinedAyurdayaMeta(totalAyurUnits), [totalAyurUnits]);
+  const strongAyurPlanets = useMemo(
+    () => sortedShodhyaPindas.filter((p) => p.longevityAyurContributionYears >= 17),
+    [sortedShodhyaPindas]
+  );
+  const lowAyurPlanets = useMemo(
+    () => sortedShodhyaPindas.filter((p) => p.longevityAyurContributionYears < 8.5),
+    [sortedShodhyaPindas]
+  );
+  const primaryAyurAnchors = strongAyurPlanets.length > 0 ? strongAyurPlanets : sortedShodhyaPindas.slice(0, 2);
 
   const selectedReport = useMemo(() => {
     return patelReport.shodhyaPindas.find((p) => p.planetName === selectedPlanet) || patelReport.shodhyaPindas[0];
@@ -64,14 +197,20 @@ export default function PatelAshtakavargaDeck() {
             <div className="text-[9px] text-amber-400 uppercase tracking-wider font-bold">Top Karmic Planet</div>
             <div className="text-xs font-black text-slate-100 flex items-center gap-1 justify-center">
               <span>👑</span>
-              <span>{patelReport.vitalPlanetaryPindas[0]?.planet}</span>
+              <span>
+                {topKarmicPlanet ? `${topKarmicPlanet.planetName} (${topKarmicPlanet.shodhyaPinda})` : "—"}
+              </span>
             </div>
           </div>
           <div className="bg-gradient-to-r from-cyan-950/50 to-slate-900 px-3 py-1.5 rounded-xl border border-cyan-500/40 text-center">
-            <div className="text-[9px] text-cyan-400 uppercase tracking-wider font-bold">Active Kakshya</div>
+            <div className="text-[9px] text-cyan-400 uppercase tracking-wider font-bold">Live Moon Kakshya</div>
             <div className="text-xs font-black text-slate-100 flex items-center gap-1 justify-center">
               <span>🎯</span>
-              <span>{patelReport.kakshyas.find((k) => k.currentTransitingPlanets.length > 0)?.governingLord || "Moon"}</span>
+              <span>
+                {headerMoonKakshya
+                  ? `K#${headerMoonKakshya.activeKakshyaNumber} ${headerMoonKakshya.activeKakshyaLord}`
+                  : patelReport.kakshyas.find((k) => k.transitActivationStatus.startsWith("🔥"))?.governingLord || "Moon"}
+              </span>
             </div>
           </div>
         </div>
@@ -130,43 +269,210 @@ export default function PatelAshtakavargaDeck() {
 
       {/* TAB 1: SHODHYA PINDA LEADERBOARD */}
       {activeTab === "pindas" && (
-        <div className="flex flex-col gap-6">
-          <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-4 text-xs text-slate-300 flex items-center gap-3">
-            <span className="text-xl">💎</span>
-            <div>
-              <span className="font-bold text-emerald-400">Classical Shodhya Pinda (Rashi Pinda + Graha Pinda):</span> The concentrated essence of karmic yield remaining after complete Trikona and Ekadhipatya reductions.
+        <div className="flex flex-col gap-5">
+          <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-4 text-xs text-slate-300 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <span className="text-xl">💎</span>
+                <div>
+                  <span className="font-bold text-emerald-400">
+                    Classical Shodhya Pinda (Rashi Pinda + Graha Pinda) — Ranked Highest to Lowest:
+                  </span>{" "}
+                  The concentrated net strength of each planet after filtering redundant bindus (Trikona & Ekadhipatya reductions). Higher Pinda = stronger, smoother results during that planet&apos;s Dasha and transits.
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPindaGuide((v) => !v)}
+                className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-slate-950 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-950/40 cursor-pointer shrink-0"
+              >
+                {showPindaGuide ? "Hide Score Guide ▲" : "How to Read Scores & Ayurdaya ▼"}
+              </button>
+            </div>
+
+            {showPindaGuide && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3 border-t border-slate-800 text-[11px]">
+                <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1.5">
+                  <div className="font-bold text-amber-300">📊 Shodhya Pinda Strength Scale (Per Planet)</div>
+                  <ul className="space-y-1 text-slate-300">
+                    <li><strong className="text-emerald-300">&gt; 120 (Supreme):</strong> Powerhouse planet — delivers big, natural breakthroughs in its Dasha & transits.</li>
+                    <li><strong className="text-sky-300">91 – 120 (Strong):</strong> Reliable, productive results with regular effort.</li>
+                    <li><strong className="text-amber-300">60 – 90 (Moderate):</strong> Steady average reserve; results scale with discipline.</li>
+                    <li><strong className="text-rose-300">&lt; 60 (Lean):</strong> Lower net reserve; gains come slowly via strategy & remedies.</li>
+                  </ul>
+                </div>
+                <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1.5">
+                  <div className="font-bold text-cyan-300">⏳ Ayurdaya Yield Scale (Shodhya Pinda ÷ 7 • Combined: ~{totalAyurUnits} Units)</div>
+                  <ul className="space-y-1 text-slate-300">
+                    <li><strong className="text-emerald-300">≥ 17.0 Units (Strong Vitality):</strong> Major protective pillar for health, stamina & resilience.</li>
+                    <li><strong className="text-sky-300">13.0 – 16.9 Units (Good):</strong> Healthy, solid constitutional support.</li>
+                    <li><strong className="text-amber-300">8.5 – 12.9 Units (Moderate):</strong> Average support; maintain steady habits.</li>
+                    <li><strong className="text-rose-300">&lt; 8.5 Units (Low Reserve):</strong> Lighter cushion; avoid overwork & prioritize preventive care during tough transits.</li>
+                    <li className="pt-1 border-t border-slate-800/80 text-slate-400">
+                      <strong className="text-slate-200">Combined Chart Scale (All 7 Planets):</strong> Strong ≥ 100 • Balanced 75–99.9 • Lean &lt; 75. Relative vitality index, not a literal lifespan prediction.
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Always-visible Ayurdaya Yield Summary & What Happens */}
+          <div className="bg-slate-900/80 border border-cyan-500/30 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-base">⏳</span>
+                  <h3 className="text-xs font-bold text-cyan-300 uppercase tracking-wider">
+                    Ayurdaya Yield — Combined Chart Vitality: ~{totalAyurUnits} Units
+                  </h3>
+                  <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${combinedAyurMeta.cls}`}>
+                    {combinedAyurMeta.label}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">{combinedAyurMeta.whatHappens}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+              <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/35 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-emerald-300">
+                    🛡️ {strongAyurPlanets.length > 0 ? "Strong Ayurdaya Yield Planets (≥17.0)" : "Top Vitality Anchor Planets (Strong = ≥17.0)"}
+                  </span>
+                  <span className="text-[10px] font-mono text-emerald-400/90">
+                    {strongAyurPlanets.length > 0 ? `${strongAyurPlanets.length} Strong` : "Top 2 Anchors"}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {primaryAyurAnchors.map((p) => (
+                    <span
+                      key={p.planetName}
+                      className="text-[10.5px] font-mono font-bold px-2 py-0.5 rounded-lg bg-emerald-950/70 text-emerald-200 border border-emerald-500/40"
+                    >
+                      {p.planetName}: ~{p.longevityAyurContributionYears} Units
+                    </span>
+                  ))}
+                </div>
+                <p className="text-slate-300 leading-snug">
+                  <strong className="text-emerald-200">What happens:</strong>{" "}
+                  {strongAyurPlanets.length > 0
+                    ? "These planets are your strongest vitality shields — during their Dashas & transits, stamina, immunity & bounce-back recovery are naturally supported."
+                    : "No single planet exceeds 17.0 units, so these highest-scoring planets act as your primary vitality anchors — lean on them with steady habits."}
+                </p>
+              </div>
+
+              {lowAyurPlanets.length > 0 ? (
+                <div className="p-3 rounded-xl bg-rose-950/20 border border-rose-500/35 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-rose-300">⚠️ Low-Reserve Planets (&lt;8.5)</span>
+                    <span className="text-[10px] font-mono text-rose-400/90">{lowAyurPlanets.length} Mindful</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {lowAyurPlanets.map((p) => (
+                      <span
+                        key={p.planetName}
+                        className="text-[10.5px] font-mono font-bold px-2 py-0.5 rounded-lg bg-rose-950/70 text-rose-200 border border-rose-500/40"
+                      >
+                        {p.planetName}: ~{p.longevityAyurContributionYears} Units
+                      </span>
+                    ))}
+                  </div>
+                  <p className="text-slate-300 leading-snug">
+                    <strong className="text-rose-200">What happens:</strong> Lighter vitality cushion during these planets&apos; Dashas or heavy transits — avoid burnout, pace workload & prioritize preventive rest and health care.
+                  </p>
+                </div>
+              ) : (
+                <div className="p-3 rounded-xl bg-sky-950/20 border border-sky-500/35 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-sky-300">✅ No Low-Reserve Planets (&lt;8.5)</span>
+                    <span className="text-[10px] font-mono text-sky-400/90">Even Baseline</span>
+                  </div>
+                  <p className="text-slate-300 leading-snug">
+                    <strong className="text-sky-200">What happens:</strong> Every planet carries at least Moderate (≥8.5) vitality reserve, offering steady baseline stamina across Dasha cycles without a severe single-planet drop.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80 text-[10.5px] text-slate-400">
+              <span>
+                <strong className="text-slate-300">Per-Planet Benchmarks:</strong>{" "}
+                <span className="text-emerald-300">Strong ≥17.0</span> •{" "}
+                <span className="text-sky-300">Good 13.0–16.9</span> •{" "}
+                <span className="text-amber-300">Moderate 8.5–12.9</span> •{" "}
+                <span className="text-rose-300">Low &lt;8.5</span>
+              </span>
+              <span className="italic text-slate-400">
+                Relative vitality & recovery index (Shodhya Pinda ÷ 7) — not a literal lifespan prediction.
+              </span>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {patelReport.shodhyaPindas.map((p) => (
-              <div
-                key={p.planetName}
-                className="bg-slate-900/60 border border-slate-800 p-5 rounded-2xl flex flex-col gap-3 hover:border-emerald-500/40 transition-colors"
-              >
-                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                  <h3 className="text-sm font-bold text-slate-100">{p.planetName}</h3>
-                  <span className="text-xs font-mono font-black text-emerald-400 bg-emerald-950/60 px-2.5 py-0.5 rounded-lg border border-emerald-500/30">
-                    {p.shodhyaPinda} Pinda
-                  </span>
-                </div>
+            {sortedShodhyaPindas.map((p, idx) => {
+              const tier = getPindaTierMeta(p.shodhyaPinda);
+              const ayurBand = getAyurdayaBand(p.longevityAyurContributionYears);
+              return (
+                <div
+                  key={p.planetName}
+                  className={`border p-4 rounded-2xl flex flex-col justify-between gap-3 transition-colors ${tier.cardClass}`}
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between border-b border-slate-800/80 pb-2 gap-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-mono font-black px-1.5 py-0.5 rounded bg-slate-950 text-amber-300 border border-slate-800">
+                          #{idx + 1}
+                        </span>
+                        <h3 className="text-sm font-bold text-slate-100">{p.planetName}</h3>
+                      </div>
+                      <span className={`text-xs font-mono font-black px-2.5 py-0.5 rounded-lg border ${tier.pindaClass}`}>
+                        {p.shodhyaPinda} Pinda
+                      </span>
+                    </div>
 
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="bg-slate-950/60 p-2 rounded-lg border border-slate-800 text-center">
-                    <span className="text-[10px] text-slate-400 uppercase block">Rashi Pinda</span>
-                    <span className="font-bold text-slate-200">{p.rashiPinda}</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${tier.badgeClass}`}>
+                        {tier.label}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-400">
+                        Rank {idx + 1} of {sortedShodhyaPindas.length}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="bg-slate-950/70 p-2 rounded-lg border border-slate-800 text-center">
+                        <span className="text-[10px] text-slate-400 uppercase block">Rashi Pinda</span>
+                        <span className="font-bold text-slate-200 font-mono">{p.rashiPinda}</span>
+                      </div>
+                      <div className="bg-slate-950/70 p-2 rounded-lg border border-slate-800 text-center">
+                        <span className="text-[10px] text-slate-400 uppercase block">Graha Pinda</span>
+                        <span className="font-bold text-slate-200 font-mono">{p.grahaPinda}</span>
+                      </div>
+                    </div>
+
+                    <p className="text-[10.5px] text-slate-300 leading-snug">
+                      <strong className="text-slate-200">Focus:</strong> {PLANET_DOMAIN_MEANINGS[p.planetName]}.{" "}
+                      <span className="text-slate-400">{tier.shortEffect}</span>
+                    </p>
                   </div>
-                  <div className="bg-slate-950/60 p-2 rounded-lg border border-slate-800 text-center">
-                    <span className="text-[10px] text-slate-400 uppercase block">Graha Pinda</span>
-                    <span className="font-bold text-slate-200">{p.grahaPinda}</span>
+
+                  <div className={`rounded-xl border p-2.5 space-y-1 ${ayurBand.boxCls}`}>
+                    <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                      <span className="text-[10.5px] font-bold text-slate-200">
+                        ⏳ Ayurdaya: <span className="font-mono">~{p.longevityAyurContributionYears}</span> Units
+                      </span>
+                      <span className={`text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded-full border ${ayurBand.cls}`}>
+                        {ayurBand.label} ({ayurBand.threshold})
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-300 leading-snug">
+                      <strong className="text-slate-200">What happens:</strong> {ayurBand.whatHappens}
+                    </p>
                   </div>
                 </div>
-
-                <p className="text-[11px] text-slate-400 mt-1">
-                  ⏳ <strong>Ayurdaya Yield:</strong> ~{p.longevityAyurContributionYears} Longevity Units
-                </p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

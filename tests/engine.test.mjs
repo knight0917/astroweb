@@ -3128,6 +3128,12 @@ test("C.S. Patel & Aiyar Ashtakavarga Shodhana, Shodhya Pinda & 8 Kakshyas Engin
   assert.ok(pa.sarvashtakaShodhyaPindaTotal > 100);
   assert.ok(Array.isArray(pa.vitalPlanetaryPindas));
   assert.strictEqual(pa.vitalPlanetaryPindas.length, 7);
+  const maxPinda = Math.max(...pa.shodhyaPindas.map((p) => p.shodhyaPinda));
+  assert.strictEqual(
+    pa.vitalPlanetaryPindas[0].pinda,
+    maxPinda,
+    "vitalPlanetaryPindas[0] must be sorted descending with the true highest Shodhya Pinda planet first"
+  );
 
   // 4. 8 Kakshyas System
   assert.ok(Array.isArray(pa.kakshyas));
