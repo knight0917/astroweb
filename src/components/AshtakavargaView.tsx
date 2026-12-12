@@ -57,7 +57,6 @@ export default function AshtakavargaView() {
   const [showAllDashaMatrix, setShowAllDashaMatrix] = useState(false);
   const [selectedGoelVarga, setSelectedGoelVarga] = useState<VargaId>("D9");
   const [goelAll16Layout, setGoelAll16Layout] = useState<"cards" | "table">("cards");
-  const [showStageBenchmarks, setShowStageBenchmarks] = useState(false);
   const [liveNow] = useState<Date>(() => new Date());
   const [marriageDateTimeStr, setMarriageDateTimeStr] = useState<string>(() =>
     formatUtcDateToLocalParts(new Date(), location, "local").isoDateTime
@@ -1263,8 +1262,12 @@ export default function AshtakavargaView() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {housePairComparisons.map((pair) => {
-                    const totalLR = Math.max(1, pair.leftBindus + pair.rightBindus);
-                    const leftPct = Math.round((pair.leftBindus / totalLR) * 100);
+                    const hasThird = Boolean(pair.thirdHouse && pair.thirdBindus !== undefined);
+                    const thirdVal = hasThird ? (pair.thirdBindus ?? 0) : 0;
+                    const totalPts = Math.max(1, pair.leftBindus + thirdVal + pair.rightBindus);
+                    const leftPct = (pair.leftBindus / totalPts) * 100;
+                    const thirdPct = (thirdVal / totalPts) * 100;
+                    const rightPct = Math.max(0, 100 - leftPct - thirdPct);
                     return (
                       <div key={pair.id} className="p-4 rounded-xl bg-slate-900/75 border border-slate-800 space-y-2.5 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1279,7 +1282,7 @@ export default function AshtakavargaView() {
                             <span>
                               {pair.leftLabel}: <strong className="text-emerald-300">{pair.leftBindus}</strong>
                             </span>
-                            {pair.thirdHouse && (
+                            {hasThird && (
                               <span className="text-cyan-300 font-bold">
                                 {pair.thirdLabel}: {pair.thirdBindus}
                               </span>
@@ -1289,8 +1292,23 @@ export default function AshtakavargaView() {
                             </span>
                           </div>
                           <div className="w-full h-2.5 rounded-full bg-slate-950 overflow-hidden flex border border-slate-800">
-                            <div className="bg-emerald-500/80 h-full" style={{ width: `${leftPct}%` }} />
-                            <div className="bg-indigo-500/80 h-full" style={{ width: `${100 - leftPct}%` }} />
+                            <div
+                              className="bg-emerald-500/85 h-full"
+                              style={{ width: `${leftPct}%` }}
+                              title={`${pair.leftLabel}: ${pair.leftBindus} (${Math.round(leftPct)}%)`}
+                            />
+                            {hasThird && (
+                              <div
+                                className="bg-cyan-400/85 h-full border-x border-slate-950/60"
+                                style={{ width: `${thirdPct}%` }}
+                                title={`${pair.thirdLabel}: ${thirdVal} (${Math.round(thirdPct)}%)`}
+                              />
+                            )}
+                            <div
+                              className="bg-indigo-500/85 h-full"
+                              style={{ width: `${rightPct}%` }}
+                              title={`${pair.rightLabel}: ${pair.rightBindus} (${Math.round(rightPct)}%)`}
+                            />
                           </div>
                         </div>
 
@@ -1678,54 +1696,7 @@ export default function AshtakavargaView() {
                       <strong className="text-amber-300">{lifeStagesReport.trikWatchHouses.map((n) => `H${n}`).join(", ") || "Balanced"}</strong>
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowStageBenchmarks((v) => !v)}
-                    className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-slate-900 border border-amber-500/40 text-amber-300 hover:bg-amber-950/30 cursor-pointer"
-                  >
-                    {showStageBenchmarks ? "Hide Lecture Benchmarks & Sign Ref ▲" : "View 5 Benchmarks & Sign Ref ▼"}
-                  </button>
                 </div>
-
-                {showStageBenchmarks && (
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-900/75 border border-slate-800 text-[11px]">
-                    <div className="space-y-2">
-                      <div className="font-bold text-amber-300">📜 V.P. Goel&apos;s 5 Worked Benchmarks (Stage 1 / Stage 2 / Stage 3)</div>
-                      <div className="space-y-1.5">
-                        {lifeStagesReport.benchmarks.map((bm) => (
-                          <div key={bm.name} className="p-2 rounded-lg bg-slate-950/80 border border-slate-800">
-                            <div className="flex items-center justify-between gap-2 font-bold text-slate-100">
-                              <span>{bm.name}</span>
-                              <span className="font-mono text-amber-300">
-                                {bm.stage1} / {bm.stage2} / {bm.stage3}
-                              </span>
-                            </div>
-                            <p className="text-[10px] text-slate-400 mt-0.5">{bm.summary}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <div className="font-bold text-cyan-300">🧭 Classical Sign-Based 4-Sign Blocks (Reference Only)</div>
-                      <p className="text-[10.5px] text-slate-400">{lifeStagesReport.signBasedReference.note}</p>
-                      <div className="space-y-1.5">
-                        {lifeStagesReport.signBasedReference.blocks.map((blk) => (
-                          <div
-                            key={blk.stageName}
-                            className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-2"
-                          >
-                            <div>
-                              <div className="font-bold text-slate-200">{blk.stageName}</div>
-                              <div className="text-[10px] text-slate-400">{blk.signsLabel}</div>
-                            </div>
-                            <span className="text-sm font-mono font-black text-cyan-300">{blk.score} pts</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
 
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse">
