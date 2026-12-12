@@ -1,3 +1,4 @@
+import * as Astronomy from "astronomy-engine";
 import type { AyanamshaType } from "./types";
 
 /**
@@ -26,6 +27,21 @@ export function getAyanamsha(daysSinceJ2000: number, type: AyanamshaType = "Lahi
     default:
       return 23.8570917 + precession;
   }
+}
+
+/**
+ * Computes Apparent (True) Ayanamsha in degrees by adding nutation in longitude (deltaPsi)
+ * to the Mean Ayanamsha evaluated at Terrestrial Time (`astroTime.tt`).
+ * Subtracting this from True Ecliptic of Date longitudes cancels nutation oscillation (+/-17").
+ */
+export function getApparentAyanamsha(
+  astroTime: Astronomy.AstroTime,
+  type: AyanamshaType = "Lahiri"
+): number {
+  if (type === "Tropical") return 0;
+  const meanAyanamsha = getAyanamsha(astroTime.tt, type);
+  const { dpsi } = Astronomy.e_tilt(astroTime);
+  return meanAyanamsha + dpsi / 3600;
 }
 
 export function toSiderealLongitude(tropicalLon: number, ayanamsha: number): number {

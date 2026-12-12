@@ -11133,3 +11133,219 @@ test("Phase 80: V.P. Goel Three Stages of Life (H1–4, H5–8, H9–12) & Class
     );
   }
 });
+
+test("Phase 81: Planetary Degree Precision, True Node Kinematics, Timezone/DST & Cache Parity Verification", async () => {
+  const Astronomy = await import("astronomy-engine");
+  const { calculateVedicEphemeris } = await import("../src/engine/ephemeris.ts");
+  const { getEclipticObliquityDegrees } = await import("../src/engine/ascendant.ts");
+  const { getAyanamsha, getApparentAyanamsha } = await import("../src/engine/ayanamsha.ts");
+  const { formatDMS } = await import("../src/engine/rashiNakshatra.ts");
+  const { calculatePranapada } = await import("../src/engine/btrEngine.ts");
+  const { POPULAR_CITIES } = await import("../src/engine/constants.ts");
+  const {
+    civilPartsToUtcDate,
+    formatUtcDateToLocalParts,
+    parseIsoDateAndTimeToUtc,
+    resolveTimezoneOffset,
+    stepCivilDate,
+  } = await import("../src/engine/timeUtils.ts");
+
+  const patna = POPULAR_CITIES.find((c) => c.cityName === "Patna");
+  const london = POPULAR_CITIES.find((c) => c.cityName === "London");
+  const ny = POPULAR_CITIES.find((c) => c.cityName === "New York");
+  assert.ok(patna && london && ny);
+
+  // 1. True Obliquity & Apparent Ayanamsha frame alignment
+  const d1995 = new Date("1995-10-15T06:30:00Z");
+  const t1995 = Astronomy.MakeTime(d1995);
+  const tilt = Astronomy.e_tilt(t1995);
+  assert.ok(Math.abs(getEclipticObliquityDegrees(t1995) - tilt.tobl) < 1e-10, "Obliquity must match True Obliquity (tobl)");
+  const appAyan = getApparentAyanamsha(t1995, "Lahiri");
+  const meanAyan = getAyanamsha(t1995.tt, "Lahiri");
+  assert.ok(Math.abs((appAyan - meanAyan) * 3600 - tilt.dpsi) < 1e-6, "Apparent ayanamsha must include dpsi nutation");
+
+  // 2. True Osculating Node & Dynamic Direct/Retrograde Velocity
+  // Exact ascending node crossing (Moon ecliptic latitude = 0, ascending) in Dec 2026
+  const startMs = new Date("2026-12-01T00:00:00Z").getTime();
+  let crossMs = 0;
+  let prevLat = Astronomy.Ecliptic(Astronomy.GeoVector(Astronomy.Body.Moon, new Date(startMs), false)).elat;
+  for (let ms = startMs + 3600_000; ms < startMs + 28 * 86400_000; ms += 3600_000) {
+    const lat = Astronomy.Ecliptic(Astronomy.GeoVector(Astronomy.Body.Moon, new Date(ms), false)).elat;
+    if (prevLat < 0 && lat >= 0) {
+      let lo = ms - 3600_000;
+      let hi = ms;
+      for (let i = 0; i < 40; i++) {
+        const mid = (lo + hi) / 2;
+        if (Astronomy.Ecliptic(Astronomy.GeoVector(Astronomy.Body.Moon, new Date(mid), false)).elat < 0) lo = mid;
+        else hi = mid;
+      }
+      crossMs = (lo + hi) / 2;
+      break;
+    }
+    prevLat = lat;
+  }
+  assert.ok(crossMs > 0);
+  const crossDate = new Date(crossMs);
+  const moonCross = Astronomy.Ecliptic(Astronomy.GeoVector(Astronomy.Body.Moon, crossDate, false));
+  const ephCross = calculateVedicEphemeris(crossDate, patna, "Lahiri", "WholeSign", "True");
+  const crossDiffArcsec = Math.abs((((ephCross.planets.Rahu.tropicalLongitude - moonCross.elon + 540) % 360) - 180) * 3600);
+  assert.ok(crossDiffArcsec < 0.05, `True Node must match exact ascending node crossing within 0.05" (got ${crossDiffArcsec}")`);
+
+  const eph1995True = calculateVedicEphemeris(d1995, patna, "Lahiri", "WholeSign", "True");
+  assert.ok(eph1995True.planets.Rahu.speed > 0, "True Node must detect positive Direct motion on 1995-10-15");
+  assert.strictEqual(eph1995True.planets.Rahu.isRetrograde, false);
+  assert.strictEqual(eph1995True.planets.Ketu.isRetrograde, false);
+
+  // 3. Cache key distinguishes timezoneOffsetHours & Sunrise Vara / Distinct Mandi
+  const cacheDate = new Date("2026-12-12T06:00:00Z");
+  const ephLon0 = calculateVedicEphemeris(cacheDate, london, "Lahiri", "WholeSign", "True");
+  const ephLon55 = calculateVedicEphemeris(cacheDate, { ...london, timezoneOffsetHours: 5.5 }, "Lahiri", "WholeSign", "True");
+  assert.notStrictEqual(ephLon0, ephLon55);
+  assert.notStrictEqual(ephLon0.localDate, ephLon55.localDate);
+
+  // NY Saturday 20:00 EST (2026-12-13T01:00Z is Sunday in UTC, still Saturday evening in NY)
+  const ephNySatNight = calculateVedicEphemeris(new Date("2026-12-13T01:00:00Z"), ny, "Lahiri", "WholeSign", "True");
+  assert.strictEqual(ephNySatNight.panchanga.vara.name, "Shanivara", "Vara must use local sunrise day rather than UTC day");
+  assert.notStrictEqual(
+    ephNySatNight.upagrahas.Gulika.siderealLongitude,
+    ephNySatNight.upagrahas.Mandi.siderealLongitude,
+    "Mandi (segment midpoint) must be distinct from Gulika (segment start)"
+  );
+
+  // 4. UTC+0 Preservation in btrEngine & resolveTimezoneOffset + formatDMS Cusp Safety
+  assert.strictEqual(resolveTimezoneOffset(london), 0);
+  const ppUtc0 = calculatePranapada(ephLon0);
+  assert.ok(Number.isFinite(ppUtc0.pranapadaLongitude));
+  assert.strictEqual(formatDMS(29.99999), `29° 59' 59"`);
+  assert.strictEqual(formatDMS(359.99999), `359° 59' 59"`);
+
+  // 5. Historical DST, Seconds Preservation, Strict Validation & Calendar Stepping
+  const nySummer = parseIsoDateAndTimeToUtc("1995-07-15", "14:30:45", ny);
+  assert.ok(nySummer);
+  assert.strictEqual(nySummer.resolvedLocation.timezoneOffsetHours, -4);
+  assert.strictEqual(nySummer.utcDate.toISOString(), "1995-07-15T18:30:45.000Z");
+
+  const nyWinter = parseIsoDateAndTimeToUtc("1995-01-15", "14:30:45", ny);
+  assert.ok(nyWinter);
+  assert.strictEqual(nyWinter.resolvedLocation.timezoneOffsetHours, -5);
+  assert.strictEqual(nyWinter.utcDate.toISOString(), "1995-01-15T19:30:45.000Z");
+
+  assert.strictEqual(
+    civilPartsToUtcDate({ year: 2026, month: 2, day: 31, hour: 12, minute: 0, second: 0 }, ny),
+    null,
+    "Impossible calendar dates like Feb 31 must be rejected strictly"
+  );
+
+  const jan31Step = stepCivilDate(new Date("2026-01-31T06:30:00Z"), 1, "month", patna);
+  assert.strictEqual(formatUtcDateToLocalParts(jan31Step.nextDate, jan31Step.resolvedLocation, "local").dateStr, "2026-02-28");
+
+  const dstSpringStep = stepCivilDate(new Date("2026-03-07T17:00:00Z"), 1, "day", ny);
+  const dstSpringParts = formatUtcDateToLocalParts(dstSpringStep.nextDate, dstSpringStep.resolvedLocation, "local");
+  assert.strictEqual(dstSpringParts.dateStr, "2026-03-08");
+  assert.strictEqual(dstSpringParts.timeStr, "12:00:00");
+  assert.strictEqual(dstSpringStep.resolvedLocation.timezoneOffsetHours, -4);
+});
+
+test("Phase 82: Ashtakavarga Shodhana Unification, Rashi-Fixed Plot Vastu & Moon Speed Timeline", async () => {
+  const { calculateVedicEphemeris } = await import("../src/engine/ephemeris.ts");
+  const { parseIsoDateAndTimeToUtc, formatUtcDateToLocalParts } = await import("../src/engine/timeUtils.ts");
+  const { calculateAshtakavarga } = await import("../src/engine/ashtakavarga.ts");
+  const {
+    applyTrikonaShodhana,
+    applyEkadhipatyaShodhana,
+    evaluatePatelAshtakavarga,
+  } = await import("../src/engine/patelAshtakavarga.ts");
+  const { evaluateBphsCore } = await import("../src/engine/bphsCore.ts");
+  const { generateAshtakavargaSecretsReport } = await import("../src/engine/ashtakavargaSecrets.ts");
+  const { evaluatePersonalBavMuhurta } = await import("../src/engine/muhurta.ts");
+  const { calculateAshtakavargaVastuStrength } = await import("../src/engine/vastuEngine.ts");
+
+  const delhi = {
+    cityName: "New Delhi",
+    country: "India",
+    latitude: 28.6139,
+    longitude: 77.209,
+    timezoneOffsetHours: 5.5,
+    ianaTimezone: "Asia/Kolkata",
+  };
+
+  // 1. Trikona Shodhana: 1-zero trine MUST remain unreduced; 2-zero reduces third to 0
+  const rawTr = [0, 2, 0, 2, 5, 0, 3, 0, 3, 4, 3, 4];
+  // Fire (0,4,8) = [0, 5, 3] (1 zero -> keep [0, 5, 3]); Earth (1,5,9) = [2, 0, 4] (1 zero -> keep [2, 0, 4]);
+  // Air (2,6,10) = [0, 3, 3] (1 zero -> keep [0, 3, 3]); Water (3,7,11) = [2, 0, 4] (1 zero -> keep [2, 0, 4])
+  assert.deepStrictEqual(applyTrikonaShodhana(rawTr), rawTr, "Single-zero trine must not be reduced");
+
+  const rawTwoZeros = [4, 1, 2, 0, 0, 2, 2, 3, 0, 4, 5, 6];
+  // Fire (0,4,8) = [4, 0, 0] (2 zeros -> [0, 0, 0])
+  const trikTwoZeros = applyTrikonaShodhana(rawTwoZeros);
+  assert.strictEqual(trikTwoZeros[0], 0);
+  assert.strictEqual(trikTwoZeros[4], 0);
+  assert.strictEqual(trikTwoZeros[8], 0);
+
+  // 2. Ekadhipatya Shodhana: if either sign in a dual-lord pair has 0, NO reduction applies
+  const preEkad = [0, 1, 2, 0, 0, 0, 0, 4, 3, 0, 0, 0];
+  // Pairs: [0,7]=(0,4), [1,6]=(1,0), [2,5]=(2,0), [8,11]=(3,0) -> all unoccupied with 0 in one sign -> unchanged
+  const postEkad = applyEkadhipatyaShodhana(preEkad, new Set());
+  assert.deepStrictEqual(postEkad, preEkad, "Dual-lord pair containing 0 must stay untouched in Ekadhipatya");
+
+  // 3. Unification of bphsCore and patelAshtakavarga across WholeSign & Equal house systems
+  const parsedBirth = parseIsoDateAndTimeToUtc("1999-09-17", "18:29:25", delhi);
+  assert.ok(parsedBirth);
+  const birthUtc = parsedBirth.utcDate;
+  const ephemWS = calculateVedicEphemeris(birthUtc, delhi, "Lahiri", "WholeSign", "Mean");
+  const ephemEQ = calculateVedicEphemeris(birthUtc, delhi, "Lahiri", "Equal", "Mean");
+
+  const patelWS = evaluatePatelAshtakavarga(ephemWS);
+  const patelEQ = evaluatePatelAshtakavarga(ephemEQ);
+  const bphsWS = evaluateBphsCore(ephemWS);
+  const bphsEQ = evaluateBphsCore(ephemEQ);
+
+  assert.strictEqual(patelWS.sarvashtakaShodhyaPindaTotal, patelEQ.sarvashtakaShodhyaPindaTotal);
+  assert.strictEqual(bphsWS.sarvaYogaPinda, patelWS.sarvashtakaShodhyaPindaTotal);
+  assert.strictEqual(bphsEQ.sarvaYogaPinda, patelEQ.sarvashtakaShodhyaPindaTotal);
+  for (const p of patelWS.shodhyaPindas) {
+    const bp = bphsWS.ashtakavargaPindas.find((x) => x.planetName === p.planetName);
+    assert.ok(bp);
+    assert.strictEqual(bp.rashiPinda, p.rashiPinda);
+    assert.strictEqual(bp.grahaPinda, p.grahaPinda);
+    assert.strictEqual(bp.yogaPinda, p.shodhyaPinda);
+  }
+
+  // 4. Rashi-Fixed Plot Purchase Directions & Dynamic House Mapping (Non-Aries Lagna)
+  const avPisces = calculateAshtakavarga(ephemWS); // Pisces Lagna (index 11)
+  const eastRank = avPisces.lagnaPlotPurchase.directionalRankings.find((d) => d.direction === "East");
+  assert.ok(eastRank);
+  assert.deepStrictEqual(eastRank.rashiNames, ["Mesha", "Simha", "Dhanu"]);
+  assert.deepStrictEqual(eastRank.houses, [2, 6, 10]); // Mesha=H2, Simha=H6, Dhanu=H10 for Pisces Lagna
+  assert.ok(eastRank.element.includes("Fire"));
+
+  const rashiDirTotal =
+    avPisces.rashiDirectionalAnalysis.overall.east +
+    avPisces.rashiDirectionalAnalysis.overall.south +
+    avPisces.rashiDirectionalAnalysis.overall.west +
+    avPisces.rashiDirectionalAnalysis.overall.north;
+  assert.strictEqual(rashiDirTotal, 337);
+
+  // Vastu SAV strength matches Rashi-fixed cardinal bindus when fed sarvaRashiBindus
+  const vastu = calculateAshtakavargaVastuStrength(avPisces.sarvaRashiBindus);
+  assert.strictEqual(vastu.eastSAV, avPisces.rashiDirectionalAnalysis.overall.east);
+  assert.strictEqual(vastu.southSAV, avPisces.rashiDirectionalAnalysis.overall.south);
+  assert.strictEqual(vastu.westSAV, avPisces.rashiDirectionalAnalysis.overall.west);
+  assert.strictEqual(vastu.northSAV, avPisces.rashiDirectionalAnalysis.overall.north);
+
+  // 5. Marriage / Personal Muhurta dateIso respects local civil calendar at location
+  const lateIst = new Date("2026-12-12T19:30:00Z"); // 2026-12-13 01:00 IST in Delhi
+  const muh = evaluatePersonalBavMuhurta(ephemWS, lateIst, delhi, "Lahiri", "vivaha", avPisces);
+  assert.strictEqual(muh.dateIso, formatUtcDateToLocalParts(lateIst, delhi, "local").dateStr);
+  assert.strictEqual(muh.dateIso, "2026-12-13");
+
+  // 6. Moon Kakshya Mood Timeline uses actual lunar velocity (perigee speed vs mean)
+  const fastMoonDate = new Date("2026-01-01T12:00:00Z");
+  const fastTransit = calculateVedicEphemeris(fastMoonDate, delhi, "Lahiri", "WholeSign", "Mean");
+  const sec = generateAshtakavargaSecretsReport(ephemWS, fastTransit, birthUtc, fastMoonDate, avPisces);
+  const slot0 = sec.prastaraSecrets.moonSecrets.moodSwingTimeline[0];
+  const slotDurHrs =
+    (new Date(slot0.estimatedEndIso).getTime() - new Date(slot0.estimatedStartIso).getTime()) / (3600 * 1000);
+  const expectedDurHrs = 3.75 / (fastTransit.planets.Moon.speed / 24);
+  assert.ok(Math.abs(slotDurHrs - expectedDurHrs) < 1e-6, "Kakshya slot duration must match actual Moon speed");
+});

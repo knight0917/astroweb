@@ -11,6 +11,7 @@ interface PlaceAutocompleteInputProps {
   placeholder?: string;
   className?: string;
   autoFocus?: boolean;
+  referenceDate?: Date;
 }
 
 export const PlaceAutocompleteInput: React.FC<PlaceAutocompleteInputProps> = ({
@@ -20,6 +21,7 @@ export const PlaceAutocompleteInput: React.FC<PlaceAutocompleteInputProps> = ({
   placeholder = "Type city, town, or district name (e.g. Mau, Ballia, Delhi, London)...",
   className = "",
   autoFocus = false,
+  referenceDate,
 }) => {
   const [suggestions, setSuggestions] = useState<LocationSuggestion[]>([]);
   const [isOpen, setIsOpen] = useState(false);
@@ -47,7 +49,7 @@ export const PlaceAutocompleteInput: React.FC<PlaceAutocompleteInputProps> = ({
 
     debounceTimerRef.current = setTimeout(async () => {
       try {
-        const results = await searchLocationSuggestions(value, abortController.signal);
+        const results = await searchLocationSuggestions(value, abortController.signal, referenceDate);
         setSuggestions(results);
         setIsOpen(results.length > 0);
       } catch (err: any) {
@@ -63,7 +65,7 @@ export const PlaceAutocompleteInput: React.FC<PlaceAutocompleteInputProps> = ({
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
       abortController.abort();
     };
-  }, [value]);
+  }, [value, referenceDate]);
 
   // Click outside listener
   useEffect(() => {
@@ -85,6 +87,7 @@ export const PlaceAutocompleteInput: React.FC<PlaceAutocompleteInputProps> = ({
       longitude: sug.longitude,
       elevation: sug.elevation,
       timezoneOffsetHours: sug.timezoneOffsetHours,
+      ianaTimezone: sug.ianaTimezone,
     });
     setIsOpen(false);
     setSelectedIndex(-1);

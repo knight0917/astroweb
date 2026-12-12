@@ -11,6 +11,7 @@ export interface GeoLocation {
   cityName: string;
   country?: string;
   timezoneOffsetHours: number; // e.g. +5.5 for IST
+  ianaTimezone?: string; // e.g. "America/New_York" for birth-date DST resolution
 }
 
 export interface RashiInfo {

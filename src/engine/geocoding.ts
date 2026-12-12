@@ -1,42 +1,16 @@
 import { GeoLocation } from "./types";
 import { POPULAR_CITIES } from "./constants";
+import {
+  getTimezoneOffsetFromIana,
+  resolveLocationForInstant,
+  resolveTimezoneOffset,
+} from "./timeUtils";
+
+export { getTimezoneOffsetFromIana };
 
 export interface LocationSuggestion extends GeoLocation {
   state?: string;
   displayName: string;
-}
-
-/**
- * Derives exact timezone offset in hours for any IANA timezone identifier (e.g. "Asia/Kolkata" -> 5.5)
- */
-export function getTimezoneOffsetFromIana(ianaTimezone?: string, date: Date = new Date()): number {
-  if (!ianaTimezone) return 5.5;
-  try {
-    const formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: ianaTimezone,
-      timeZoneName: "longOffset",
-    });
-    const parts = formatter.formatToParts(date);
-    const tzPart = parts.find((p) => p.type === "timeZoneName")?.value;
-    if (tzPart) {
-      if (tzPart === "GMT" || tzPart === "UTC") return 0;
-      const match = tzPart.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
-      if (match) {
-        const sign = match[1] === "-" ? -1 : 1;
-        const hours = parseInt(match[2], 10);
-        const minutes = match[3] ? parseInt(match[3], 10) : 0;
-        return sign * (hours + minutes / 60);
-      }
-    }
-    const utcDate = new Date(date.toLocaleString("en-US", { timeZone: "UTC" }));
-    const tzDate = new Date(date.toLocaleString("en-US", { timeZone: ianaTimezone }));
-    const diffHours = (tzDate.getTime() - utcDate.getTime()) / (3600 * 1000);
-    return Math.round(diffHours * 4) / 4; // Round to 0.25 hr precision
-  } catch {
-    if (ianaTimezone.includes("Kolkata") || ianaTimezone.includes("India")) return 5.5;
-    if (ianaTimezone.includes("Kathmandu")) return 5.75;
-    return 0;
-  }
 }
 
 /**
@@ -79,28 +53,38 @@ export const EXTENDED_LOCAL_PLACES: LocationSuggestion[] = [
   { cityName: "Udupi", country: "India", state: "Karnataka", latitude: 13.3409, longitude: 74.7421, elevation: 39, timezoneOffsetHours: 5.5, displayName: "Udupi, Karnataka, India" },
   { cityName: "Guwahati", country: "India", state: "Assam", latitude: 26.1445, longitude: 91.7362, elevation: 55, timezoneOffsetHours: 5.5, displayName: "Guwahati (Kamakhya), Assam, India" },
   { cityName: "Srinagar", country: "India", state: "Jammu & Kashmir", latitude: 34.0837, longitude: 74.7973, elevation: 1585, timezoneOffsetHours: 5.5, displayName: "Srinagar, Jammu & Kashmir, India" },
-  { cityName: "Toronto", country: "Canada", latitude: 43.6532, longitude: -79.3832, elevation: 76, timezoneOffsetHours: -5.0, displayName: "Toronto, Canada" },
-  { cityName: "Vancouver", country: "Canada", latitude: 49.2827, longitude: -123.1207, elevation: 15, timezoneOffsetHours: -8.0, displayName: "Vancouver, Canada" },
-  { cityName: "Berlin", country: "Germany", latitude: 52.5200, longitude: 13.4050, elevation: 34, timezoneOffsetHours: 1.0, displayName: "Berlin, Germany" },
-  { cityName: "Rome", country: "Italy", latitude: 41.9028, longitude: 12.4964, elevation: 21, timezoneOffsetHours: 1.0, displayName: "Rome, Italy" },
-  { cityName: "Moscow", country: "Russia", latitude: 55.7558, longitude: 37.6173, elevation: 156, timezoneOffsetHours: 3.0, displayName: "Moscow, Russia" },
-  { cityName: "Melbourne", country: "Australia", latitude: -37.8136, longitude: 144.9631, elevation: 31, timezoneOffsetHours: 10.0, displayName: "Melbourne, Australia" },
-  { cityName: "Auckland", country: "New Zealand", latitude: -36.8485, longitude: 174.7633, elevation: 10, timezoneOffsetHours: 12.0, displayName: "Auckland, New Zealand" },
+  { cityName: "Toronto", country: "Canada", latitude: 43.6532, longitude: -79.3832, elevation: 76, timezoneOffsetHours: -5.0, ianaTimezone: "America/Toronto", displayName: "Toronto, Canada" },
+  { cityName: "Vancouver", country: "Canada", latitude: 49.2827, longitude: -123.1207, elevation: 15, timezoneOffsetHours: -8.0, ianaTimezone: "America/Vancouver", displayName: "Vancouver, Canada" },
+  { cityName: "Berlin", country: "Germany", latitude: 52.5200, longitude: 13.4050, elevation: 34, timezoneOffsetHours: 1.0, ianaTimezone: "Europe/Berlin", displayName: "Berlin, Germany" },
+  { cityName: "Rome", country: "Italy", latitude: 41.9028, longitude: 12.4964, elevation: 21, timezoneOffsetHours: 1.0, ianaTimezone: "Europe/Rome", displayName: "Rome, Italy" },
+  { cityName: "Moscow", country: "Russia", latitude: 55.7558, longitude: 37.6173, elevation: 156, timezoneOffsetHours: 3.0, ianaTimezone: "Europe/Moscow", displayName: "Moscow, Russia" },
+  { cityName: "Melbourne", country: "Australia", latitude: -37.8136, longitude: 144.9631, elevation: 31, timezoneOffsetHours: 10.0, ianaTimezone: "Australia/Melbourne", displayName: "Melbourne, Australia" },
+  { cityName: "Auckland", country: "New Zealand", latitude: -36.8485, longitude: 174.7633, elevation: 10, timezoneOffsetHours: 12.0, ianaTimezone: "Pacific/Auckland", displayName: "Auckland, New Zealand" },
 ];
 
 /**
  * Fast search combining instant local matches with live high-precision global geocoding API
  */
-export async function searchLocationSuggestions(query: string, signal?: AbortSignal): Promise<LocationSuggestion[]> {
+export async function searchLocationSuggestions(
+  query: string,
+  signal?: AbortSignal,
+  referenceDate: Date = new Date()
+): Promise<LocationSuggestion[]> {
   const cleanQ = query.trim().toLowerCase();
   if (!cleanQ || cleanQ.length < 2) return [];
 
-  // 1. Instant local filter
+  // 1. Instant local filter (preserving IANA zone & birth-date DST offset)
   const localMatches = EXTENDED_LOCAL_PLACES.filter((p) => {
     const qInCity = p.cityName.toLowerCase().includes(cleanQ);
     const qInCountry = p.country?.toLowerCase().includes(cleanQ);
     const qInState = p.state?.toLowerCase().includes(cleanQ);
     return qInCity || qInCountry || qInState;
+  }).map((p) => {
+    const withIana = p.ianaTimezone || (p.country === "India" ? "Asia/Kolkata" : undefined);
+    const resolved = withIana
+      ? resolveLocationForInstant({ ...p, ianaTimezone: withIana }, referenceDate)
+      : p;
+    return { ...p, ...resolved };
   });
 
   // 2. Fetch live global geocoding (Open-Meteo free CORS API)
@@ -115,7 +99,7 @@ export async function searchLocationSuggestions(query: string, signal?: AbortSig
         const remoteMatches: LocationSuggestion[] = data.results
           .filter((r: any) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude))
           .map((r: any) => {
-            const tzOffset = getTimezoneOffsetFromIana(r.timezone);
+            const tzOffset = getTimezoneOffsetFromIana(r.timezone, referenceDate);
             const stateStr = r.admin1 ? `, ${r.admin1}` : "";
             const countryStr = r.country ? `, ${r.country}` : "";
             return {
@@ -126,6 +110,7 @@ export async function searchLocationSuggestions(query: string, signal?: AbortSig
               longitude: parseFloat(r.longitude.toFixed(4)),
               elevation: Math.round(r.elevation || 10),
               timezoneOffsetHours: tzOffset,
+              ianaTimezone: typeof r.timezone === "string" ? r.timezone : undefined,
               displayName: `${r.name}${stateStr}${countryStr}`,
             };
           });
@@ -172,14 +157,15 @@ export function resolveInitialLiveLocation(): GeoLocation {
           latitude: directMatch.latitude,
           longitude: directMatch.longitude,
           elevation: directMatch.elevation || 0,
-          timezoneOffsetHours: directMatch.timezoneOffsetHours || tzOffset,
+          timezoneOffsetHours: directMatch.ianaTimezone ? tzOffset : resolveTimezoneOffset(directMatch, tzOffset),
+          ianaTimezone: tzName || directMatch.ianaTimezone,
         };
       }
     }
 
-    // Match by timezone offset among popular cities
+    // Match by timezone offset among popular cities (safe for UTC+0)
     const tzMatch = POPULAR_CITIES.find(
-      (c) => Math.abs((c.timezoneOffsetHours || 5.5) - tzOffset) < 0.1
+      (c) => Math.abs(resolveTimezoneOffset(c) - tzOffset) < 0.1
     );
     if (tzMatch) {
       return {
@@ -189,6 +175,7 @@ export function resolveInitialLiveLocation(): GeoLocation {
         longitude: tzMatch.longitude,
         elevation: tzMatch.elevation || 0,
         timezoneOffsetHours: tzOffset,
+        ianaTimezone: tzName || tzMatch.ianaTimezone,
       };
     }
   } catch (_) {}
@@ -209,6 +196,7 @@ export async function detectLiveBrowserLocation(): Promise<GeoLocation | null> {
           const lon = pos.coords.longitude;
           const elev = pos.coords.altitude || 0;
           const tz = -new Date().getTimezoneOffset() / 60;
+          const ianaTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
 
           let resolvedCity = "Current Location";
           let resolvedCountry = "Device GPS";
@@ -231,6 +219,7 @@ export async function detectLiveBrowserLocation(): Promise<GeoLocation | null> {
             longitude: parseFloat(lon.toFixed(4)),
             elevation: Math.round(elev),
             timezoneOffsetHours: tz,
+            ianaTimezone,
           });
         } catch (_) {
           resolve(null);

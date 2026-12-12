@@ -10,6 +10,12 @@ import { PlaceAutocompleteInput } from "./PlaceAutocompleteInput";
 import { isCachedDobMatch } from "../lib/dobCache";
 import { CachedDobChips } from "./CachedDobChips";
 import EditChartModal from "./EditChartModal";
+import {
+  civilPartsToUtcDate,
+  formatUtcDateToLocalParts,
+  resolveLocationForInstant,
+  resolveTimezoneOffset,
+} from "../engine/timeUtils";
 
 export default function TimeTravelSlider() {
   const {
@@ -69,10 +75,12 @@ export default function TimeTravelSlider() {
   const [latitude, setLatitude] = useState(location.latitude.toString());
   const [longitude, setLongitude] = useState(location.longitude.toString());
   const [elevation, setElevation] = useState((location.elevation || 0).toString());
-  const [timezoneOffset, setTimezoneOffset] = useState((location.timezoneOffsetHours || 5.5).toString());
+  const [timezoneOffset, setTimezoneOffset] = useState(resolveTimezoneOffset(location).toString());
+  const [ianaTimezone, setIanaTimezone] = useState<string | undefined>(location.ianaTimezone);
   const [citySearch, setCitySearch] = useState("");
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoError, setGeoError] = useState("");
+  const [dateTimeError, setDateTimeError] = useState("");
 
   useEffect(() => {
     setMounted(true);
@@ -112,7 +120,8 @@ export default function TimeTravelSlider() {
       setLatitude(location.latitude.toString());
       setLongitude(location.longitude.toString());
       setElevation((location.elevation || 0).toString());
-      setTimezoneOffset((location.timezoneOffsetHours || 5.5).toString());
+      setTimezoneOffset(resolveTimezoneOffset(location).toString());
+      setIanaTimezone(location.ianaTimezone);
       setCitySearch("");
       setGeoError("");
     }
@@ -129,12 +138,14 @@ export default function TimeTravelSlider() {
   }, [citySearch]);
 
   const handleSelectCity = (c: GeoLocation) => {
-    setCityName(c.cityName);
-    setCountryName(c.country || "");
-    setLatitude(c.latitude.toString());
-    setLongitude(c.longitude.toString());
-    setElevation((c.elevation || 0).toString());
-    setTimezoneOffset((c.timezoneOffsetHours || 5.5).toString());
+    const resolved = resolveLocationForInstant(c, currentDate);
+    setCityName(resolved.cityName);
+    setCountryName(resolved.country || "");
+    setLatitude(resolved.latitude.toString());
+    setLongitude(resolved.longitude.toString());
+    setElevation((resolved.elevation || 0).toString());
+    setTimezoneOffset(resolveTimezoneOffset(resolved).toString());
+    setIanaTimezone(resolved.ianaTimezone);
     setGeoError("");
   };
 
@@ -161,6 +172,7 @@ export default function TimeTravelSlider() {
       longitude: lon,
       elevation: elev,
       timezoneOffsetHours: isNaN(tz) ? lon / 15 : tz,
+      ianaTimezone: isNaN(tz) ? undefined : ianaTimezone,
     });
 
     setShowLocationModal(false);
@@ -182,11 +194,13 @@ export default function TimeTravelSlider() {
         const lon = pos.coords.longitude;
         const elev = pos.coords.altitude || 0;
         const tz = -new Date().getTimezoneOffset() / 60;
+        const iana = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
 
         setLatitude(lat.toFixed(4));
         setLongitude(lon.toFixed(4));
         setElevation(elev.toFixed(0));
         setTimezoneOffset(tz.toString());
+        setIanaTimezone(iana);
         setCityName("My Current GPS Location");
         setCountryName("Local Device");
         setGeoLoading(false);
@@ -249,7 +263,7 @@ export default function TimeTravelSlider() {
           const tzCity = tzName ? tzName.split("/").pop()?.replace(/_/g, " ") || "Current City" : "Local";
 
           const matched = POPULAR_CITIES.find(
-            (c) => Math.abs((c.timezoneOffsetHours || 5.5) - tz) < 0.1
+            (c) => Math.abs(resolveTimezoneOffset(c) - tz) < 0.1
           ) || POPULAR_CITIES[0];
 
           const fallbackLoc: GeoLocation = {
@@ -259,6 +273,7 @@ export default function TimeTravelSlider() {
             longitude: matched.longitude,
             elevation: matched.elevation || 0,
             timezoneOffsetHours: tz,
+            ianaTimezone: tzName || matched.ianaTimezone,
           };
 
           setLocation(fallbackLoc);
@@ -272,7 +287,7 @@ export default function TimeTravelSlider() {
       const tzCity = tzName ? tzName.split("/").pop()?.replace(/_/g, " ") || "Current City" : "Local";
 
       const matched = POPULAR_CITIES.find(
-        (c) => Math.abs((c.timezoneOffsetHours || 5.5) - tz) < 0.1
+        (c) => Math.abs(resolveTimezoneOffset(c) - tz) < 0.1
       ) || POPULAR_CITIES[0];
 
       const fallbackLoc: GeoLocation = {
@@ -282,6 +297,7 @@ export default function TimeTravelSlider() {
         longitude: matched.longitude,
         elevation: matched.elevation || 0,
         timezoneOffsetHours: tz,
+        ianaTimezone: tzName || matched.ianaTimezone,
       };
 
       setLocation(fallbackLoc);
@@ -289,26 +305,44 @@ export default function TimeTravelSlider() {
     }
   };
 
-  // Apply user edited inputs to state
-  const handleApplyDateTime = () => {
+  // Clear inline validation warning whenever user modifies any date/time field
+  useEffect(() => {
+    if (dateTimeError) setDateTimeError("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [year, month, day, hour, minute, second, showPickerModal]);
+
+  // Apply user edited inputs strictly (no silent Date.UTC overflow; resolves DST)
+  const handleApplyDateTime = (): boolean => {
     const y = parseInt(year, 10);
-    const m = parseInt(month, 10) - 1;
+    const m = parseInt(month, 10);
     const d = parseInt(day, 10);
-    const h = parseInt(hour, 10) || 0;
-    const min = parseInt(minute, 10) || 0;
-    const s = parseInt(second, 10) || 0;
+    const h = parseInt(hour, 10);
+    const min = parseInt(minute, 10);
+    const s = parseInt(second, 10);
 
-    if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
-      const parsedUtcMs = Date.UTC(y, m, d, h, min, s);
-      const finalDate =
-        timeMode === "local"
-          ? new Date(parsedUtcMs - tzOffsetMs)
-          : new Date(parsedUtcMs);
+    const converted = civilPartsToUtcDate(
+      {
+        year: y,
+        month: m,
+        day: d,
+        hour: Number.isNaN(h) ? 0 : h,
+        minute: Number.isNaN(min) ? 0 : min,
+        second: Number.isNaN(s) ? 0 : s,
+      },
+      location,
+      timeMode
+    );
 
-      applyDobDateTime(finalDate);
-      setIsEditing(false);
-      setShowPickerModal(false);
+    if (!converted) {
+      setDateTimeError("Enter a valid calendar date & time (HH:MM:SS).");
+      return false;
     }
+
+    setDateTimeError("");
+    applyDobDateTime(converted.utcDate, { location: converted.resolvedLocation });
+    setIsEditing(false);
+    setShowPickerModal(false);
+    return true;
   };
 
   const activeCachedEntry = useMemo(
@@ -592,10 +626,15 @@ export default function TimeTravelSlider() {
             <button
               onClick={handleApplyDateTime}
               className="mt-2.5 px-3 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs rounded-lg shadow transition-transform active:scale-95 cursor-pointer"
-              title="Apply Date & Time"
+              title={dateTimeError || "Apply Date & Time"}
             >
               Apply
             </button>
+            {dateTimeError && !showPickerModal && (
+              <span className="text-[10px] font-bold text-rose-300 bg-rose-950/70 border border-rose-700/60 px-2 py-0.5 rounded-lg">
+                {dateTimeError}
+              </span>
+            )}
           </div>
         </div>
 
@@ -845,6 +884,11 @@ export default function TimeTravelSlider() {
             </div>
 
             {/* Date Grid */}
+            {dateTimeError && (
+              <div className="p-2 rounded-xl bg-rose-950/70 border border-rose-700/60 text-rose-200 text-[11px] font-medium">
+                {dateTimeError}
+              </div>
+            )}
             <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className="text-[10px] font-bold text-slate-400 block mb-1">DAY</label>
@@ -961,7 +1005,8 @@ export default function TimeTravelSlider() {
               <button
                 type="button"
                 onClick={async () => {
-                  handleApplyDateTime();
+                  const applied = handleApplyDateTime();
+                  if (!applied) return;
                   const prof = await saveProfile("My Birth Chart", true);
                   setSaveToast(`✅ Saved "${prof.name}" as Default on this device!`);
                   setTimeout(() => setSaveToast(""), 3500);
@@ -1038,6 +1083,7 @@ export default function TimeTravelSlider() {
               <PlaceAutocompleteInput
                 value={cityName}
                 onChange={(val) => setCityName(val)}
+                referenceDate={currentDate}
                 onSelectLocation={(loc) => {
                   handleSelectCity(loc);
                 }}
@@ -1125,7 +1171,10 @@ export default function TimeTravelSlider() {
                       <input
                         type="text"
                         value={timezoneOffset}
-                        onChange={(e) => setTimezoneOffset(e.target.value)}
+                        onChange={(e) => {
+                          setTimezoneOffset(e.target.value);
+                          setIanaTimezone(undefined);
+                        }}
                         className="w-full bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-xl p-2.5 font-mono"
                       />
                     </div>
@@ -1317,12 +1366,14 @@ export default function TimeTravelSlider() {
                 <div className="flex items-center justify-between text-slate-300">
                   <span>📅 Date of Birth:</span>
                   <span className="text-amber-300 font-bold">
-                    {displayDate.toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" })}
+                    {formatUtcDateToLocalParts(currentDate, location, timeMode).formattedDate}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-slate-300">
                   <span>⏰ Time of Birth:</span>
-                  <span className="text-amber-300 font-bold">{hour}:{minute}:{second} (Local)</span>
+                  <span className="text-amber-300 font-bold">
+                    {formatUtcDateToLocalParts(currentDate, location, timeMode).timeStr} ({timeMode === "utc" ? "UTC" : "Local"})
+                  </span>
                 </div>
                 <div className="flex items-center justify-between text-slate-300">
                   <span>📍 Place of Birth:</span>

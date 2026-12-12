@@ -11,6 +11,7 @@ import { calculateShodashavargaChart, calculateVargaSign } from "./shodashavarga
 import { calculateVedicEphemeris } from "./ephemeris";
 import { RASHI_NAMES } from "./constants";
 import { calculateAdhanaKundali } from "./adhanaKundali";
+import { resolveTimezoneOffset } from "./timeUtils";
 
 export interface ChitkaraConditionDetail {
   passed: boolean;
@@ -239,7 +240,7 @@ export function calculateKundaShodhana(natalEphemeris: EphemerisResult): KundaSh
 export function calculatePranapada(natalEphemeris: EphemerisResult): PranapadaResult {
   const birthDate = new Date(natalEphemeris.utcDate);
   const location = natalEphemeris.location;
-  const tzOffset = location?.timezoneOffsetHours || 5.5;
+  const tzOffset = resolveTimezoneOffset(location);
   const localDate = new Date(birthDate.getTime() + tzOffset * 3600 * 1000);
 
   const localHoursDecimal = localDate.getUTCHours() + localDate.getUTCMinutes() / 60 + localDate.getUTCSeconds() / 3600;
@@ -293,7 +294,7 @@ export function calculateTattvaShodhana(
 ): TattvaShodhanaResult {
   const birthDate = new Date(natalEphemeris.utcDate);
   const location = natalEphemeris.location;
-  const tzOffset = location?.timezoneOffsetHours || 5.5;
+  const tzOffset = resolveTimezoneOffset(location);
   const localDate = new Date(birthDate.getTime() + tzOffset * 3600 * 1000);
 
   const dayOfWeek = localDate.getUTCDay();
@@ -359,7 +360,7 @@ export function calculateTattvaShodhana(
 export function calculateVargaSensitivities(natalEphemeris: EphemerisResult): VargaSensitivityNode[] {
   const birthDate = new Date(natalEphemeris.utcDate);
   const location = natalEphemeris.location;
-  const tzOffset = location?.timezoneOffsetHours || 5.5;
+  const tzOffset = resolveTimezoneOffset(location);
   const localDate = new Date(birthDate.getTime() + tzOffset * 3600 * 1000);
 
   const ascLon = natalEphemeris.ascendant.siderealLongitude;
@@ -530,7 +531,7 @@ export function scanChitkaraRectificationCandidate(
     cityName: "Patna",
     country: "India",
   };
-  const tzOffset = location.timezoneOffsetHours || 5.5;
+  const tzOffset = resolveTimezoneOffset(location);
 
   let bestCandidate: {
     offsetSec: number;
@@ -740,7 +741,7 @@ export function evaluateChitkaraBtrTriad(
 export function evaluateTriEpochBirthMoment(natalEphemeris: EphemerisResult): TriEpochBirthMomentResult {
   const birthDate = new Date(natalEphemeris.utcDate);
   const location = natalEphemeris.location;
-  const tzOffset = location?.timezoneOffsetHours || 5.5;
+  const tzOffset = resolveTimezoneOffset(location);
   const localDate = new Date(birthDate.getTime() + tzOffset * 3600 * 1000);
 
   const formatTimeStr = (d: Date) => {
@@ -751,7 +752,7 @@ export function evaluateTriEpochBirthMoment(natalEphemeris: EphemerisResult): Tr
   };
 
   const recordedBirthLocalTime = formatTimeStr(localDate);
-  const recordedBirthDateStr = localDate.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  const recordedBirthDateStr = localDate.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
 
   // 1. Adhana Lagna (Conception Epoch)
   const adhanaResult = calculateAdhanaKundali(natalEphemeris, birthDate, location);
@@ -1030,7 +1031,7 @@ export function generateBtrMasterSummary(
 ): string {
   const birthDate = new Date(natalEphemeris.utcDate);
   const location = natalEphemeris.location;
-  const tzOffset = location?.timezoneOffsetHours || 5.5;
+  const tzOffset = resolveTimezoneOffset(location);
   const localDate = new Date(birthDate.getTime() + tzOffset * 3600 * 1000);
 
   const kunda = calculateKundaShodhana(natalEphemeris);

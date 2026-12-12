@@ -8,27 +8,39 @@ import { EXTENDED_LOCAL_PLACES } from "../engine/geocoding";
 import { GeoLocation } from "../engine/types";
 import MatchmakingChartsDeck from "./MatchmakingChartsDeck";
 import LappingMatrixView from "./LappingMatrixView";
+import {
+  formatUtcDateToLocalParts,
+  parseIsoDateAndTimeToUtc,
+  resolveLocationForInstant,
+  resolveTimezoneOffset,
+} from "../engine/timeUtils";
 
-function formatUtcToLocalIso(utcDate: Date, tzOffsetHours: number = 5.5): string {
-  const localMs = utcDate.getTime() + tzOffsetHours * 3600 * 1000;
-  const d = new Date(localMs);
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(d.getUTCDate()).padStart(2, "0");
-  const h = String(d.getUTCHours()).padStart(2, "0");
-  const min = String(d.getUTCMinutes()).padStart(2, "0");
-  return `${y}-${m}-${day}T${h}:${min}`;
+function formatUtcToLocalIso(utcDate: Date, locationOrTz: GeoLocation | number = 5.5): string {
+  return formatUtcDateToLocalParts(utcDate, locationOrTz, "local").isoDateTime;
 }
 
-function parseLocalTimeToUtc(isoString: string, tzOffsetHours: number = 5.5): Date {
-  if (!isoString) return new Date();
+function parseLocalTimeToResolvedUtc(
+  isoString: string,
+  location: GeoLocation
+): { utcDate: Date; resolvedLocation: GeoLocation } {
+  if (!isoString) {
+    return { utcDate: new Date(), resolvedLocation: location };
+  }
   const [datePart, timePart] = isoString.split("T");
-  if (!datePart || !timePart) return new Date(isoString);
-  const [year, month, day] = datePart.split("-").map(Number);
-  const [hour, minute] = timePart.split(":").map(Number);
-  if (isNaN(year) || isNaN(month) || isNaN(day)) return new Date(isoString);
-  const utcMs = Date.UTC(year, month - 1, day, hour || 0, minute || 0, 0) - tzOffsetHours * 3600 * 1000;
-  return new Date(utcMs);
+  if (!datePart || !timePart) {
+    const d = new Date(isoString);
+    return {
+      utcDate: Number.isFinite(d.getTime()) ? d : new Date(),
+      resolvedLocation: location,
+    };
+  }
+  const parsed = parseIsoDateAndTimeToUtc(datePart, timePart, location);
+  if (parsed) return parsed;
+  const fallback = new Date(isoString);
+  return {
+    utcDate: Number.isFinite(fallback.getTime()) ? fallback : new Date(),
+    resolvedLocation: location,
+  };
 }
 
 export default function MatchmakingView() {
@@ -47,7 +59,7 @@ export default function MatchmakingView() {
   } = useAstroStore();
 
   const activeIso = useMemo(() => {
-    return formatUtcToLocalIso(currentDate, activeLocation.timezoneOffsetHours || 5.5);
+    return formatUtcToLocalIso(currentDate, activeLocation);
   }, [currentDate, activeLocation]);
 
   const [boyName, setBoyName] = useState(
@@ -183,15 +195,15 @@ export default function MatchmakingView() {
     ).slice(0, 15);
   }, [girlCitySearch, allPlaces]);
 
-  // Robust calculation using timezone-independent local-to-UTC resolution
+  // Robust calculation using timezone-independent local-to-UTC resolution (preserving :SS seconds & DST)
   const boyEphem = useMemo(() => {
-    const d = parseLocalTimeToUtc(boyDate, boyCity.timezoneOffsetHours || 5.5);
-    return calculateVedicEphemeris(d, boyCity, ayanamsha, houseSystem, nodeType);
+    const { utcDate, resolvedLocation } = parseLocalTimeToResolvedUtc(boyDate, boyCity);
+    return calculateVedicEphemeris(utcDate, resolvedLocation, ayanamsha, houseSystem, nodeType);
   }, [boyDate, boyCity, ayanamsha, houseSystem, nodeType]);
 
   const girlEphem = useMemo(() => {
-    const d = parseLocalTimeToUtc(girlDate, girlCity.timezoneOffsetHours || 5.5);
-    return calculateVedicEphemeris(d, girlCity, ayanamsha, houseSystem, nodeType);
+    const { utcDate, resolvedLocation } = parseLocalTimeToResolvedUtc(girlDate, girlCity);
+    return calculateVedicEphemeris(utcDate, resolvedLocation, ayanamsha, houseSystem, nodeType);
   }, [girlDate, girlCity, ayanamsha, houseSystem, nodeType]);
 
   const matchResult: CompatibilityResult = useMemo(() => {
@@ -202,18 +214,18 @@ export default function MatchmakingView() {
     const p = savedProfiles.find((x) => x.id === profileId);
     if (!p) return;
     const pDate = new Date(p.dateIso);
-    const pTz = p.location.timezoneOffsetHours || 5.5;
-    const isoString = formatUtcToLocalIso(pDate, pTz);
+    const resolvedLoc = resolveLocationForInstant(p.location, pDate);
+    const isoString = formatUtcToLocalIso(pDate, resolvedLoc);
     if (target === "boy") {
       setBoyName(p.name);
       setBoyDate(isoString);
-      setBoyCity(p.location);
-      setBoyCitySearch(p.location.cityName);
+      setBoyCity(resolvedLoc);
+      setBoyCitySearch(resolvedLoc.cityName);
     } else {
       setGirlName(p.name);
       setGirlDate(isoString);
-      setGirlCity(p.location);
-      setGirlCitySearch(p.location.cityName);
+      setGirlCity(resolvedLoc);
+      setGirlCitySearch(resolvedLoc.cityName);
     }
   };
 
@@ -421,6 +433,7 @@ export default function MatchmakingView() {
               <label className="text-slate-400 block mb-1 font-bold">Date & Time (Local)</label>
               <input
                 type="datetime-local"
+                step="1"
                 value={boyDate}
                 onChange={(e) => setBoyDate(e.target.value)}
                 className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-slate-100 font-mono font-bold"
@@ -433,7 +446,7 @@ export default function MatchmakingView() {
             <label className="text-slate-400 block mb-1 font-bold flex justify-between">
               <span>Birth Place (जन्म स्थान)</span>
               <span className="text-sky-400 font-mono text-[10px]">
-                {boyCity.cityName} ({boyCity.latitude.toFixed(2)}°N, {boyCity.longitude.toFixed(2)}°E, TZ: +{boyCity.timezoneOffsetHours}h)
+                {boyEphem.location.cityName} ({boyEphem.location.latitude.toFixed(2)}°N, {boyEphem.location.longitude.toFixed(2)}°E, UTC{resolveTimezoneOffset(boyEphem.location) >= 0 ? "+" : ""}{resolveTimezoneOffset(boyEphem.location)})
               </span>
             </label>
             <div className="flex gap-2">
@@ -558,6 +571,7 @@ export default function MatchmakingView() {
               <label className="text-slate-400 block mb-1 font-bold">Date & Time (Local)</label>
               <input
                 type="datetime-local"
+                step="1"
                 value={girlDate}
                 onChange={(e) => setGirlDate(e.target.value)}
                 className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2 text-slate-100 font-mono font-bold"
@@ -570,7 +584,7 @@ export default function MatchmakingView() {
             <label className="text-slate-400 block mb-1 font-bold flex justify-between">
               <span>Birth Place (जन्म स्थान)</span>
               <span className="text-pink-400 font-mono text-[10px]">
-                {girlCity.cityName} ({girlCity.latitude.toFixed(2)}°N, {girlCity.longitude.toFixed(2)}°E, TZ: +{girlCity.timezoneOffsetHours}h)
+                {girlEphem.location.cityName} ({girlEphem.location.latitude.toFixed(2)}°N, {girlEphem.location.longitude.toFixed(2)}°E, UTC{resolveTimezoneOffset(girlEphem.location) >= 0 ? "+" : ""}{resolveTimezoneOffset(girlEphem.location)})
               </span>
             </label>
             <div className="flex gap-2">

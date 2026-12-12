@@ -6,6 +6,11 @@ import { BirthProfile, useAstroStore } from "../store/useAstroStore";
 import { AyanamshaType, GeoLocation } from "../engine/types";
 import { POPULAR_CITIES } from "../engine/constants";
 import { PlaceAutocompleteInput } from "./PlaceAutocompleteInput";
+import {
+  formatUtcDateToLocalParts,
+  parseIsoDateAndTimeToUtc,
+  resolveTimezoneOffset,
+} from "../engine/timeUtils";
 
 interface EditChartModalProps {
   profile: BirthProfile | null;
@@ -26,20 +31,10 @@ const AYANAMSHA_OPTIONS: { value: AyanamshaType; label: string }[] = [
  */
 function formatIsoForEditInputs(dateIso: string, tzOffsetHours: number): { dateStr: string; timeStr: string } {
   const parsed = new Date(dateIso);
-  const safeDate = Number.isFinite(parsed.getTime()) ? parsed : new Date();
-  const safeTz = Number.isFinite(tzOffsetHours) ? tzOffsetHours : 5.5;
-  const local = new Date(safeDate.getTime() + safeTz * 3600 * 1000);
-
-  const y = local.getUTCFullYear();
-  const m = String(local.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(local.getUTCDate()).padStart(2, "0");
-  const h = String(local.getUTCHours()).padStart(2, "0");
-  const min = String(local.getUTCMinutes()).padStart(2, "0");
-  const sec = String(local.getUTCSeconds()).padStart(2, "0");
-
+  const parts = formatUtcDateToLocalParts(parsed, tzOffsetHours, "local");
   return {
-    dateStr: `${y}-${m}-${d}`,
-    timeStr: `${h}:${min}:${sec}`,
+    dateStr: parts.dateStr,
+    timeStr: parts.timeStr,
   };
 }
 
@@ -70,6 +65,7 @@ export default function EditChartModal({ profile, onClose, onSuccess }: EditChar
   const [manualLat, setManualLat] = useState("");
   const [manualLon, setManualLon] = useState("");
   const [manualTz, setManualTz] = useState("");
+  const [manualTzEdited, setManualTzEdited] = useState(false);
   const [ayanamsha, setAyanamsha] = useState<AyanamshaType>("Lahiri");
   const [isDefault, setIsDefault] = useState(false);
   const [notes, setNotes] = useState("");
@@ -97,6 +93,7 @@ export default function EditChartModal({ profile, onClose, onSuccess }: EditChar
     setManualLat(String(loc.latitude));
     setManualLon(String(loc.longitude));
     setManualTz(String(tz));
+    setManualTzEdited(false);
     setAyanamsha(profile.ayanamsha || "Lahiri");
     setIsDefault(Boolean(profile.isDefault));
     setNotes(profile.notes || "");
@@ -135,7 +132,8 @@ export default function EditChartModal({ profile, onClose, onSuccess }: EditChar
     setManualCity(loc.cityName || "");
     setManualLat(String(loc.latitude));
     setManualLon(String(loc.longitude));
-    setManualTz(String(loc.timezoneOffsetHours));
+    setManualTz(String(resolveTimezoneOffset(loc)));
+    setManualTzEdited(false);
   };
 
   const handleLoadToolbarValues = () => {
@@ -161,33 +159,10 @@ export default function EditChartModal({ profile, onClose, onSuccess }: EditChar
       return;
     }
 
-    const dateParts = dateStr.split("-").map(Number);
-    const timeParts = timeStr.split(":").map(Number);
-    const [y, m, d] = dateParts;
-    const [h, min, sec = 0] = timeParts;
-
-    if (
-      dateParts.length !== 3 ||
-      !Number.isFinite(y) ||
-      !Number.isFinite(m) ||
-      !Number.isFinite(d) ||
-      m < 1 ||
-      m > 12 ||
-      d < 1 ||
-      d > 31
-    ) {
-      setErrorMessage("Please enter a valid Date of Birth.");
-      return;
-    }
-    if (!Number.isFinite(h) || !Number.isFinite(min) || h < 0 || h > 23 || min < 0 || min > 59 || sec < 0 || sec > 59) {
-      setErrorMessage("Please enter a valid Time of Birth (HH:MM:SS).");
-      return;
-    }
-
     const cityNameClean = (showManualCoords ? manualCity : selectedLoc.cityName).trim() || selectedLoc.cityName;
     const lat = showManualCoords ? parseFloat(manualLat) : selectedLoc.latitude;
     const lon = showManualCoords ? parseFloat(manualLon) : selectedLoc.longitude;
-    const tz = showManualCoords ? parseFloat(manualTz) : selectedLoc.timezoneOffsetHours;
+    const tz = showManualCoords ? parseFloat(manualTz) : resolveTimezoneOffset(selectedLoc);
 
     if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
       setErrorMessage("Latitude must be between -90° and +90°.");
@@ -202,20 +177,22 @@ export default function EditChartModal({ profile, onClose, onSuccess }: EditChar
       return;
     }
 
-    const finalLocation: GeoLocation = {
+    const rawLocation: GeoLocation = {
       ...selectedLoc,
       cityName: cityNameClean,
       latitude: lat,
       longitude: lon,
       timezoneOffsetHours: tz,
+      ianaTimezone: showManualCoords && manualTzEdited ? undefined : selectedLoc.ianaTimezone,
     };
 
-    const localUtcMs = Date.UTC(y, m - 1, d, h, min, sec || 0);
-    const targetUtcDate = new Date(localUtcMs - tz * 3600 * 1000);
-    if (!Number.isFinite(targetUtcDate.getTime())) {
-      setErrorMessage("Could not compute a valid birth timestamp.");
+    const converted = parseIsoDateAndTimeToUtc(dateStr, timeStr, rawLocation);
+    if (!converted) {
+      setErrorMessage("Please enter a valid Date & Time of Birth (no impossible calendar days like Feb 31).");
       return;
     }
+
+    const { utcDate: targetUtcDate, resolvedLocation: finalLocation } = converted;
 
     try {
       setIsSaving(true);
@@ -414,6 +391,7 @@ export default function EditChartModal({ profile, onClose, onSuccess }: EditChar
             <PlaceAutocompleteInput
               value={citySearch}
               onChange={setCitySearch}
+              referenceDate={dateStr ? new Date(`${dateStr}T12:00:00Z`) : currentDate}
               onSelectLocation={(loc) => {
                 applyLocationSelection(loc);
                 setCitySearch("");
@@ -490,7 +468,10 @@ export default function EditChartModal({ profile, onClose, onSuccess }: EditChar
                       step="0.25"
                       onWheel={(e) => e.currentTarget.blur()}
                       value={manualTz}
-                      onChange={(e) => setManualTz(e.target.value)}
+                      onChange={(e) => {
+                        setManualTz(e.target.value);
+                        setManualTzEdited(true);
+                      }}
                       className="w-full bg-slate-950 border border-slate-700 rounded-lg p-1.5 text-xs text-slate-100 font-mono"
                     />
                   </div>

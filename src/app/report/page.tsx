@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useAstroStore } from "@/store/useAstroStore";
 import ComprehensiveReportView from "@/components/ComprehensiveReportView";
 import { GeoLocation } from "@/engine/types";
+import { parseIsoDateAndTimeToUtc } from "@/engine/timeUtils";
 
 function ReportContent() {
   const searchParams = useSearchParams();
@@ -27,13 +28,8 @@ function ReportContent() {
 
     if (dob && time && city && lat && lon) {
       try {
-        const [y, m, d] = dob.split("-").map(Number);
-        const [h, min] = time.split(":").map(Number);
-        const tzOffsetHours = tz ? parseFloat(tz) : 5.5;
-        const tzOffsetMs = tzOffsetHours * 3600 * 1000;
-
-        const localUtcMs = Date.UTC(y, m - 1, d, h, min, 0);
-        const targetUtcDate = new Date(localUtcMs - tzOffsetMs);
+        const parsedTz = tz !== null ? parseFloat(tz) : 5.5;
+        const tzOffsetHours = Number.isFinite(parsedTz) ? parsedTz : 5.5;
 
         const newLoc: GeoLocation = {
           cityName: city,
@@ -41,6 +37,13 @@ function ReportContent() {
           longitude: parseFloat(lon),
           timezoneOffsetHours: tzOffsetHours,
         };
+
+        const parsed = parseIsoDateAndTimeToUtc(dob, time, newLoc);
+        if (!parsed) {
+          initFromStorage();
+          return;
+        }
+        const targetUtcDate = parsed.utcDate;
 
         const finalGender: "male" | "female" = gender === "female" ? "female" : "male";
         const finalName = name || "Seeker";

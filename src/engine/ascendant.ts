@@ -4,19 +4,22 @@ import { toSiderealLongitude } from "./ayanamsha";
 import type { SpecialPoint } from "./types";
 
 /**
- * Computes Greenwich Mean Sidereal Time (GMST) in degrees using Astronomy.SiderealTime
+ * Computes Greenwich Apparent Sidereal Time (GAST) in degrees using Astronomy.SiderealTime.
+ * Retained under `getGMSTDegrees` for backward compatibility with existing callers.
  */
 export function getGMSTDegrees(astroTime: Astronomy.AstroTime): number {
-  const gmstHours = Astronomy.SiderealTime(astroTime);
-  return ((gmstHours * 15) % 360 + 360) % 360;
+  const gastHours = Astronomy.SiderealTime(astroTime);
+  return ((gastHours * 15) % 360 + 360) % 360;
 }
 
+export const getGASTDegrees = getGMSTDegrees;
+
 /**
- * Computes Mean Obliquity of the Ecliptic in degrees
+ * Computes True Obliquity of the Ecliptic in degrees (including nutation in obliquity)
+ * to stay frame-consistent with GAST (`Astronomy.SiderealTime`) and True Ecliptic of Date.
  */
 export function getEclipticObliquityDegrees(astroTime: Astronomy.AstroTime): number {
-  const T = astroTime.ut / 36525.0;
-  return 23.4392911 - 0.013004167 * T - 0.000000164 * T * T + 0.0000005036 * T * T * T;
+  return Astronomy.e_tilt(astroTime).tobl;
 }
 
 /**

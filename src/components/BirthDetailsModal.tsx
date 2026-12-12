@@ -7,6 +7,12 @@ import { useAstroStore } from "../store/useAstroStore";
 import { GeoLocation } from "../engine/types";
 import { POPULAR_CITIES } from "../engine/constants";
 import { PlaceAutocompleteInput } from "./PlaceAutocompleteInput";
+import {
+  formatUtcDateToLocalParts,
+  parseIsoDateAndTimeToUtc,
+  resolveLocationForInstant,
+  resolveTimezoneOffset,
+} from "../engine/timeUtils";
 
 interface BirthDetailsModalProps {
   isOpen: boolean;
@@ -56,20 +62,9 @@ export default function BirthDetailsModal({
       setCitySearch("");
       setErrorMessage("");
 
-      // Format current store date in local terms
-      const tzOffsetMs = (storeLocation.timezoneOffsetHours || 5.5) * 3600 * 1000;
-      const localMs = currentDate.getTime() + tzOffsetMs;
-      const d = new Date(localMs);
-
-      const y = d.getUTCFullYear();
-      const m = String(d.getUTCMonth() + 1).padStart(2, "0");
-      const day = String(d.getUTCDate()).padStart(2, "0");
-      const h = String(d.getUTCHours()).padStart(2, "0");
-      const min = String(d.getUTCMinutes()).padStart(2, "0");
-      const sec = String(d.getUTCSeconds()).padStart(2, "0");
-
-      setDateStr(`${y}-${m}-${day}`);
-      setTimeStr(d.getUTCSeconds() > 0 ? `${h}:${min}:${sec}` : `${h}:${min}`);
+      const localParts = formatUtcDateToLocalParts(currentDate, resolveTimezoneOffset(storeLocation), "local");
+      setDateStr(localParts.dateStr);
+      setTimeStr(localParts.second > 0 ? localParts.timeStr : `${String(localParts.hour).padStart(2, "0")}:${String(localParts.minute).padStart(2, "0")}`);
     }
   }, [isOpen, activeProfileName, storeGender, storeLocation, currentDate]);
 
@@ -94,23 +89,19 @@ export default function BirthDetailsModal({
 
     try {
       setIsSubmitting(true);
-      const [y, m, d] = dateStr.split("-").map(Number);
-      const [h, min, sec = 0] = timeStr.split(":").map(Number);
+      const converted = parseIsoDateAndTimeToUtc(dateStr, timeStr, selectedLoc);
+      if (!converted) {
+        setErrorMessage("Please enter a valid calendar Date & Time of Birth.");
+        return;
+      }
 
-      const tzOffsetHours = selectedLoc.timezoneOffsetHours ?? 5.5;
-      const tzOffsetMs = tzOffsetHours * 3600 * 1000;
-
-      // Local Civil milliseconds treated as UTC, then subtract tz offset to get real UTC (preserving seconds :SS)
-      const localUtcMs = Date.UTC(y, m - 1, d, h || 0, min || 0, sec || 0);
-      const targetUtcDate = new Date(localUtcMs - tzOffsetMs);
-
+      const { utcDate: targetUtcDate, resolvedLocation: finalLoc } = converted;
       const finalName = name.trim() || "Seeker";
-
       const finalGender: "male" | "female" = gender === "female" ? "female" : "male";
 
       // Update global Astro store and automatically persist in recent DOB cache
       applyDobDateTime(targetUtcDate, {
-        location: selectedLoc,
+        location: finalLoc,
         gender: finalGender,
         profileName: finalName,
       });
@@ -245,6 +236,7 @@ export default function BirthDetailsModal({
             <PlaceAutocompleteInput
               value={citySearch}
               onChange={setCitySearch}
+              referenceDate={dateStr ? new Date(`${dateStr}T12:00:00Z`) : currentDate}
               onSelectLocation={(loc) => {
                 setSelectedLoc(loc);
                 setCitySearch("");
@@ -261,7 +253,7 @@ export default function BirthDetailsModal({
                 </span>
               </div>
               <span className="text-[10px] text-emerald-400 font-mono flex-shrink-0">
-                {selectedLoc.latitude.toFixed(2)}°N, {selectedLoc.longitude.toFixed(2)}°E (UTC+{selectedLoc.timezoneOffsetHours})
+                {selectedLoc.latitude.toFixed(2)}°N, {selectedLoc.longitude.toFixed(2)}°E (UTC{resolveTimezoneOffset(selectedLoc) >= 0 ? "+" : ""}{resolveTimezoneOffset(selectedLoc)})
               </span>
             </div>
 
@@ -271,7 +263,11 @@ export default function BirthDetailsModal({
                 <button
                   key={c.cityName}
                   type="button"
-                  onClick={() => setSelectedLoc(c)}
+                  onClick={() =>
+                    setSelectedLoc(
+                      resolveLocationForInstant(c, dateStr ? new Date(`${dateStr}T12:00:00Z`) : currentDate)
+                    )
+                  }
                   className={`px-2.5 py-1 rounded-lg text-[10px] font-medium transition-colors cursor-pointer ${
                     selectedLoc.cityName === c.cityName
                       ? "bg-amber-500 text-slate-950 font-bold"

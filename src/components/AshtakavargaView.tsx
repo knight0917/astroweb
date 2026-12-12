@@ -21,6 +21,11 @@ import {
 import { evaluateAshtakavargaLifeStages } from "../engine/ashtakavargaLifeStages";
 import { VargaId } from "../engine/shodashavarga";
 import { calculateVedicEphemeris } from "../engine/ephemeris";
+import {
+  formatUtcDateToLocalParts,
+  parseIsoDateAndTimeToUtc,
+  resolveTimezoneOffset,
+} from "../engine/timeUtils";
 import { RASHIS } from "../engine/constants";
 
 type HubTab = "matrix" | "diagnostics" | "timing" | "vargas" | "directions";
@@ -41,11 +46,6 @@ const HOUSE_SHORT_NAMES = [
   "Vyaya (Losses)",
 ];
 
-function formatLocalDateTimeInput(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 export default function AshtakavargaView() {
   const { ephemeris, currentDate, location, ayanamsha, houseSystem, nodeType } = useAstroStore();
   const [hubTab, setHubTab] = useState<HubTab>("matrix");
@@ -60,7 +60,7 @@ export default function AshtakavargaView() {
   const [showStageBenchmarks, setShowStageBenchmarks] = useState(false);
   const [liveNow] = useState<Date>(() => new Date());
   const [marriageDateTimeStr, setMarriageDateTimeStr] = useState<string>(() =>
-    formatLocalDateTimeInput(new Date())
+    formatUtcDateToLocalParts(new Date(), location, "local").isoDateTime
   );
 
   const transitEphemeris = useMemo(() => {
@@ -95,7 +95,9 @@ export default function AshtakavargaView() {
 
   const lifeStagesReport = useMemo(() => {
     if (!ephemeris || !predictiveReport) return null;
-    const birthMs = currentDate ? new Date(currentDate).getTime() : NaN;
+    const rawBirth: Date | string | undefined = currentDate ?? ephemeris.utcDate;
+    const birthMs =
+      rawBirth instanceof Date ? rawBirth.getTime() : rawBirth ? new Date(rawBirth).getTime() : NaN;
     const ageYrs = !Number.isNaN(birthMs)
       ? Math.max(0, Math.floor((liveNow.getTime() - birthMs) / (365.2425 * 24 * 3600 * 1000)))
       : undefined;
@@ -108,13 +110,15 @@ export default function AshtakavargaView() {
 
   const marriageKakshyaReport = useMemo(() => {
     if (!ephemeris || !predictiveReport || hubTab !== "timing") return null;
-    const parsed = new Date(marriageDateTimeStr);
-    if (Number.isNaN(parsed.getTime())) return null;
+    const [dPart, tPart] = marriageDateTimeStr.split("T");
+    if (!dPart || !tPart) return null;
+    const parsedCivil = parseIsoDateAndTimeToUtc(dPart, tPart, location);
+    if (!parsedCivil) return null;
     try {
       return evaluateMarriageKakshya(
         ephemeris,
-        parsed,
-        location,
+        parsedCivil.utcDate,
+        parsedCivil.resolvedLocation,
         ayanamsha,
         houseSystem,
         nodeType,
@@ -1896,7 +1900,7 @@ export default function AshtakavargaView() {
                   🪐 Live Transit SAV, Own BAV & 8-Kakshya Micro-Zones
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Current sky ({liveNow.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}) evaluated against your natal SAV (28-benchmark), BAV & 3°45&apos; Prastaraka Kakshya
+                  Current sky ({formatUtcDateToLocalParts(liveNow, location, "local").formattedDate}) evaluated against your natal SAV (28-benchmark), BAV & 3°45&apos; Prastaraka Kakshya
                 </p>
               </div>
             </div>
@@ -2003,18 +2007,19 @@ export default function AshtakavargaView() {
 
               <div className="flex flex-wrap items-center gap-2">
                 <label className="text-[10px] text-slate-400 font-bold uppercase" htmlFor="marriage-kakshya-dt">
-                  Wedding Date & Time:
+                  Wedding Date &amp; Time ({location.cityName} UTC{resolveTimezoneOffset(location) >= 0 ? "+" : ""}{resolveTimezoneOffset(location)}):
                 </label>
                 <input
                   id="marriage-kakshya-dt"
                   type="datetime-local"
+                  step="1"
                   value={marriageDateTimeStr}
                   onChange={(e) => setMarriageDateTimeStr(e.target.value)}
                   className="bg-slate-900 border border-slate-700 text-slate-100 text-xs rounded-xl px-2.5 py-1.5 font-mono"
                 />
                 <button
                   type="button"
-                  onClick={() => setMarriageDateTimeStr(formatLocalDateTimeInput(new Date()))}
+                  onClick={() => setMarriageDateTimeStr(formatUtcDateToLocalParts(new Date(), location, "local").isoDateTime)}
                   className="text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-amber-300 hover:border-amber-500/50 cursor-pointer"
                 >
                   Use Now
@@ -2119,7 +2124,9 @@ export default function AshtakavargaView() {
                   </h3>
                 </div>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Calculated by summing Trikona houses: <strong>East (1, 5, 9)</strong>, <strong>South (2, 6, 10)</strong>, <strong>West (3, 7, 11)</strong>, and <strong>North (4, 8, 12)</strong>
+                  {selectedGraha === "Lagna"
+                    ? "Lagna Plot Vastu sums fixed Zodiacal Tattva Signs: East (Mesha, Simha, Dhanu), South (Vrishabha, Kanya, Makara), West (Mithuna, Tula, Kumbha), North (Karka, Vrischika, Meena)"
+                    : "Purushartha House Trikonas: East (Dharma H1,5,9), South (Artha H2,6,10), West (Kama H3,7,11), North (Moksha H4,8,12)"}
                 </p>
               </div>
 
@@ -2152,57 +2159,78 @@ export default function AshtakavargaView() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {(activeDetail
-                ? [
-                    {
-                      dir: "East" as const,
-                      name: "East",
-                      sanskrit: "Purva (पूर्व)",
-                      houses: [1, 5, 9] as [number, number, number],
-                      trikona: "Dharma Trikona",
-                      element: "Fire (Agni)",
-                      bindus: activeDetail.directional.east,
-                      total: activeDetail.totalBindus,
-                      icon: "🌅",
-                    },
-                    {
-                      dir: "South" as const,
-                      name: "South",
-                      sanskrit: "Dakshina (दक्षिण)",
-                      houses: [2, 6, 10] as [number, number, number],
-                      trikona: "Artha Trikona",
-                      element: "Earth (Prithvi)",
-                      bindus: activeDetail.directional.south,
-                      total: activeDetail.totalBindus,
-                      icon: "☀️",
-                    },
-                    {
-                      dir: "West" as const,
-                      name: "West",
-                      sanskrit: "Pashchima (पश्चिम)",
-                      houses: [3, 7, 11] as [number, number, number],
-                      trikona: "Kama Trikona",
-                      element: "Air (Vayu)",
-                      bindus: activeDetail.directional.west,
-                      total: activeDetail.totalBindus,
-                      icon: "🌇",
-                    },
-                    {
-                      dir: "North" as const,
-                      name: "North",
-                      sanskrit: "Uttara (उत्तर)",
-                      houses: [4, 8, 12] as [number, number, number],
-                      trikona: "Moksha Trikona",
-                      element: "Water (Jala)",
-                      bindus: activeDetail.directional.north,
-                      total: activeDetail.totalBindus,
-                      icon: "🌌",
-                    },
-                  ]
+                ? selectedGraha === "Lagna"
+                  ? avResult.lagnaPlotPurchase.directionalRankings
+                      .slice()
+                      .sort((a, b) => ["East", "South", "West", "North"].indexOf(a.direction) - ["East", "South", "West", "North"].indexOf(b.direction))
+                      .map((rk) => ({
+                        dir: rk.direction,
+                        name: rk.direction,
+                        sanskrit: rk.sanskritName,
+                        houses: rk.houses,
+                        rashiNames: rk.rashiNames,
+                        trikona: rk.trikonaName,
+                        element: rk.element,
+                        bindus: rk.bindus,
+                        total: 49,
+                        icon: rk.direction === "East" ? "🌅" : rk.direction === "South" ? "☀️" : rk.direction === "West" ? "🌇" : "🌌",
+                      }))
+                  : [
+                      {
+                        dir: "East" as const,
+                        name: "East",
+                        sanskrit: "Purva (पूर्व)",
+                        houses: [1, 5, 9] as [number, number, number],
+                        rashiNames: undefined as [string, string, string] | undefined,
+                        trikona: "Dharma Trikona",
+                        element: "Fire (Agni)",
+                        bindus: activeDetail.directional.east,
+                        total: activeDetail.totalBindus,
+                        icon: "🌅",
+                      },
+                      {
+                        dir: "South" as const,
+                        name: "South",
+                        sanskrit: "Dakshina (दक्षिण)",
+                        houses: [2, 6, 10] as [number, number, number],
+                        rashiNames: undefined as [string, string, string] | undefined,
+                        trikona: "Artha Trikona",
+                        element: "Earth (Prithvi)",
+                        bindus: activeDetail.directional.south,
+                        total: activeDetail.totalBindus,
+                        icon: "☀️",
+                      },
+                      {
+                        dir: "West" as const,
+                        name: "West",
+                        sanskrit: "Pashchima (पश्चिम)",
+                        houses: [3, 7, 11] as [number, number, number],
+                        rashiNames: undefined as [string, string, string] | undefined,
+                        trikona: "Kama Trikona",
+                        element: "Air (Vayu)",
+                        bindus: activeDetail.directional.west,
+                        total: activeDetail.totalBindus,
+                        icon: "🌇",
+                      },
+                      {
+                        dir: "North" as const,
+                        name: "North",
+                        sanskrit: "Uttara (उत्तर)",
+                        houses: [4, 8, 12] as [number, number, number],
+                        rashiNames: undefined as [string, string, string] | undefined,
+                        trikona: "Moksha Trikona",
+                        element: "Water (Jala)",
+                        bindus: activeDetail.directional.north,
+                        total: activeDetail.totalBindus,
+                        icon: "🌌",
+                      },
+                    ]
                 : avResult.directionalAnalysis.overall.directions.map((d) => ({
                     dir: d.direction,
                     name: d.direction,
                     sanskrit: d.sanskritName,
                     houses: d.houses,
+                    rashiNames: undefined as [string, string, string] | undefined,
                     trikona: d.trikonaName,
                     element: d.element,
                     bindus: d.bindus,
@@ -2254,9 +2282,21 @@ export default function AshtakavargaView() {
                       </div>
 
                       <div className="mt-2 text-[10.5px] text-slate-400 font-mono">
-                        <span className="text-slate-500">Houses: </span>
-                        <strong className="text-slate-300">{dirItem.houses.map((h) => `H${h}`).join(" + ")}</strong>
-                        <span className="text-slate-500"> • {dirItem.element.split(" ")[0]}</span>
+                        {dirItem.rashiNames ? (
+                          <>
+                            <span className="text-slate-500">Rashis: </span>
+                            <strong className="text-slate-300">{dirItem.rashiNames.join(", ")}</strong>
+                            <span className="text-slate-500 block">
+                              Houses: {dirItem.houses.map((h) => `H${h}`).join(" + ")} • {dirItem.element.split(" ")[0]}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-slate-500">Houses: </span>
+                            <strong className="text-slate-300">{dirItem.houses.map((h) => `H${h}`).join(" + ")}</strong>
+                            <span className="text-slate-500"> • {dirItem.element.split(" ")[0]}</span>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -2346,6 +2386,9 @@ export default function AshtakavargaView() {
                       </div>
 
                       <p className="mt-1.5 text-[10.5px] text-slate-300 leading-snug">{rk.plotVerdict}</p>
+                      <p className="mt-1 text-[9.5px] font-mono text-slate-400">
+                        {rk.rashiNames.join(", ")} ({rk.houses.map((h) => `H${h}`).join("+")})
+                      </p>
                     </div>
 
                     {rk.rank === 1 && rk.vastuGuidelines.length > 0 && (

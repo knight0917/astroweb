@@ -115,7 +115,7 @@ export function getTithiForDate(
 }
 
 import * as Astronomy from "astronomy-engine";
-import { getAyanamsha, toSiderealLongitude } from "./ayanamsha";
+import { getApparentAyanamsha, toSiderealLongitude } from "./ayanamsha";
 
 const VEDIC_MASAS = [
   { name: "Chaitra", sanskritName: "चैत्र मास" },
@@ -134,8 +134,7 @@ const VEDIC_MASAS = [
 
 export function getFastTithiAndMasa(date: Date, ayanamshaType: AyanamshaType = "Lahiri") {
   const astroTime = Astronomy.MakeTime(date);
-  const jd = astroTime.tt;
-  const ayanamsha = getAyanamsha(jd, ayanamshaType);
+  const ayanamsha = getApparentAyanamsha(astroTime, ayanamshaType);
 
   const sunVec = Astronomy.GeoVector(Astronomy.Body.Sun, astroTime, true);
   const sunEcl = Astronomy.Ecliptic(sunVec);

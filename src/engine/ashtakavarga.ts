@@ -118,13 +118,21 @@ export interface GrahaBAVDetail {
   houseBindus: number[]; // 12 houses (0=1st House, 11=12th House)
   matrix: Record<string, number[]>; // [contributorKey][signIndex] = 0 or 1
   directional: {
-    east: number; // Houses 1, 5, 9
-    south: number; // Houses 2, 6, 10
-    west: number; // Houses 3, 7, 11
-    north: number; // Houses 4, 8, 12
+    east: number; // Houses 1, 5, 9 (or Rashi Fire [0,4,8] for Lagna Vastu)
+    south: number; // Houses 2, 6, 10 (or Rashi Earth [1,5,9] for Lagna Vastu)
+    west: number; // Houses 3, 7, 11 (or Rashi Air [2,6,10] for Lagna Vastu)
+    north: number; // Houses 4, 8, 12 (or Rashi Water [3,7,11] for Lagna Vastu)
     bestDirection: "East" | "South" | "West" | "North";
     bestBindus: number;
     purpose: string;
+  };
+  rashiDirectional?: {
+    east: number; // Aries, Leo, Sagittarius (0, 4, 8)
+    south: number; // Taurus, Virgo, Capricorn (1, 5, 9)
+    west: number; // Gemini, Libra, Aquarius (2, 6, 10)
+    north: number; // Cancer, Scorpio, Pisces (3, 7, 11)
+    bestDirection: "East" | "South" | "West" | "North";
+    bestBindus: number;
   };
 }
 
@@ -174,6 +182,7 @@ export interface DirectionalPlotRanking {
   sanskritName: string;
   hindiName: string;
   houses: [number, number, number];
+  rashiNames: [string, string, string];
   trikonaName: string;
   element: string;
   bindus: number;
@@ -206,7 +215,125 @@ export interface AshtakavargaResult {
   bav: Record<string, GrahaBAVDetail>;
   lagnaRashiIndex: number;
   directionalAnalysis: AshtakavargaDirectionAnalysis;
+  rashiDirectionalAnalysis: AshtakavargaDirectionAnalysis;
   lagnaPlotPurchase: LagnaPlotPurchaseAnalysis;
+}
+
+type CardinalDirection = "East" | "South" | "West" | "North";
+
+const ZODIAC_RASHI_DIRECTIONS: {
+  direction: CardinalDirection;
+  key: "east" | "south" | "west" | "north";
+  sanskritName: string;
+  hindiName: string;
+  signIndices: [number, number, number];
+  trikonaName: string;
+  element: string;
+  significance: string;
+  recommendedActivities: string[];
+  vastuGuidelines: string[];
+}[] = [
+  {
+    direction: "East",
+    key: "east",
+    sanskritName: "Purva (पूर्व)",
+    hindiName: "पूर्व दिशा",
+    signIndices: [0, 4, 8], // Aries, Leo, Sagittarius
+    trikonaName: "Agni Rashi Trikona (Mesha • Simha • Dhanu)",
+    element: "Fire (Agni / अग्नि)",
+    significance: "Zodiacal Fire triad (Aries, Leo, Sagittarius): physical vitality, leadership, solar clarity & eastern sector alignment",
+    recommendedActivities: [
+      "Orient main workspace or meditation seat toward East",
+      "Keep eastern plot boundary open with morning sunlight",
+      "Initiate leadership decisions facing East",
+    ],
+    vastuGuidelines: [
+      "Ideal for residential plots with slope descending towards East or North-East (Ishanya).",
+      "Plot entrance facing East brings Surya's blessings, robust physical health, societal dignity, and lineage vitality.",
+      "Ensure maximum open space in East and minimal heavy obstruction along the eastern boundary.",
+    ],
+  },
+  {
+    direction: "South",
+    key: "south",
+    sanskritName: "Dakshina (दक्षिण)",
+    hindiName: "दक्षिण दिशा",
+    signIndices: [1, 5, 9], // Taurus, Virgo, Capricorn
+    trikonaName: "Prithvi Rashi Trikona (Vrishabha • Kanya • Makara)",
+    element: "Earth (Prithvi / पृथ्वी)",
+    significance: "Zodiacal Earth triad (Taurus, Virgo, Capricorn): material assets, structural stability & southern sector grounding",
+    recommendedActivities: [
+      "Strengthen southern perimeter walls and grounded assets",
+      "Ideal sector for commercial storage or heavy execution",
+      "Preserve tangible wealth with solid southern anchoring",
+    ],
+    vastuGuidelines: [
+      "Optimal for commercial plots, industrial real estate, corporate offices, or wealth-generating assets.",
+      "Ensure the southern perimeter is elevated, heavy, and solid to ground and preserve financial gains.",
+      "Avoid low-lying or declining slopes towards South; combine with North-facing interior entrance.",
+    ],
+  },
+  {
+    direction: "West",
+    key: "west",
+    sanskritName: "Pashchima (पश्चिम)",
+    hindiName: "पश्चिम दिशा",
+    signIndices: [2, 6, 10], // Gemini, Libra, Aquarius
+    trikonaName: "Vayu Rashi Trikona (Mithuna • Tula • Kumbha)",
+    element: "Air (Vayu / वायु)",
+    significance: "Zodiacal Air triad (Gemini, Libra, Aquarius): trade, networks, partnerships & western commercial leverage",
+    recommendedActivities: [
+      "Expand collaborative partnerships and client networks",
+      "Conduct trade negotiations in western sector",
+      "Maintain balanced elevation on western plot boundaries",
+    ],
+    vastuGuidelines: [
+      "Highly lucrative for trading centers, retail complexes, rental commercial lands, and partnership hubs.",
+      "Elevated western boundary with heavy perimeter planting safeguards steady profit inflows.",
+      "Facilitates public networking, large client footfall, and fulfillment of material ambitions.",
+    ],
+  },
+  {
+    direction: "North",
+    key: "north",
+    sanskritName: "Uttara (उत्तर)",
+    hindiName: "उत्तर दिशा",
+    signIndices: [3, 7, 11], // Cancer, Scorpio, Pisces
+    trikonaName: "Jala Rashi Trikona (Karka • Vrischika • Meena)",
+    element: "Water (Jala / जल)",
+    significance: "Zodiacal Water triad (Cancer, Scorpio, Pisces): Kubera treasury flow, intellectual intuition & northern openness",
+    recommendedActivities: [
+      "Keep northern sector open, bright, and cleanly graded",
+      "Align study, treasury safe, or healing sanctum northward",
+      "Leverage intuitive calm and liquid wealth inflows",
+    ],
+    vastuGuidelines: [
+      "Supreme direction for tranquil family homes, ancestral sanctums, and perpetual wealth (Kubera Sthana).",
+      "Keep the northern and north-eastern boundary wide, open, and cleanly graded with underground water reserves.",
+      "Bestows mental tranquility, high intellectual accomplishments, domestic bliss, and financial liquidity.",
+    ],
+  },
+];
+
+function summarizeQuadrantBindus(arr: number[]): {
+  east: number;
+  south: number;
+  west: number;
+  north: number;
+  bestDirection: CardinalDirection;
+  bestBindus: number;
+} {
+  const east = (arr[0] ?? 0) + (arr[4] ?? 0) + (arr[8] ?? 0);
+  const south = (arr[1] ?? 0) + (arr[5] ?? 0) + (arr[9] ?? 0);
+  const west = (arr[2] ?? 0) + (arr[6] ?? 0) + (arr[10] ?? 0);
+  const north = (arr[3] ?? 0) + (arr[7] ?? 0) + (arr[11] ?? 0);
+  const sorted = [
+    { dir: "East" as const, val: east },
+    { dir: "South" as const, val: south },
+    { dir: "West" as const, val: west },
+    { dir: "North" as const, val: north },
+  ].sort((a, b) => b.val - a.val);
+  return { east, south, west, north, bestDirection: sorted[0].dir, bestBindus: sorted[0].val };
 }
 
 const PLANET_PURPOSES: Record<string, string> = {
@@ -303,23 +430,11 @@ export function calculateAshtakavarga(ephemeris: EphemerisResult): AshtakavargaR
       totalSAV += totalBindus;
     }
 
-    // Calculate Directional Strengths for this Graha / Lagna
-    // East: Houses 1, 5, 9 (indices 0, 4, 8)
-    // South: Houses 2, 6, 10 (indices 1, 5, 9)
-    // West: Houses 3, 7, 11 (indices 2, 6, 10)
-    // North: Houses 4, 8, 12 (indices 3, 7, 11)
-    const east = houseBindus[0] + houseBindus[4] + houseBindus[8];
-    const south = houseBindus[1] + houseBindus[5] + houseBindus[9];
-    const west = houseBindus[2] + houseBindus[6] + houseBindus[10];
-    const north = houseBindus[3] + houseBindus[7] + houseBindus[11];
-
-    const dirScores: { dir: "East" | "South" | "West" | "North"; val: number }[] = [
-      { dir: "East", val: east },
-      { dir: "South", val: south },
-      { dir: "West", val: west },
-      { dir: "North", val: north },
-    ];
-    dirScores.sort((a, b) => b.val - a.val);
+    // House-based Purushartha directions ([1,5,9], [2,6,10], [3,7,11], [4,8,12]) vs. Rashi-fixed Vastu directions ([0,4,8], [1,5,9], [2,6,10], [3,7,11])
+    const houseQuad = summarizeQuadrantBindus(houseBindus);
+    const rashiQuad = summarizeQuadrantBindus(rashiBindus);
+    // Lagna BAV directional telemetry directly governs Vastu Plot Purchase (fixed zodiacal signs/elements)
+    const primaryQuad = cp.id === "Lagna" ? rashiQuad : houseQuad;
 
     bavResults[cp.id] = {
       planetId: cp.id,
@@ -332,14 +447,10 @@ export function calculateAshtakavarga(ephemeris: EphemerisResult): AshtakavargaR
       houseBindus,
       matrix,
       directional: {
-        east,
-        south,
-        west,
-        north,
-        bestDirection: dirScores[0].dir,
-        bestBindus: dirScores[0].val,
+        ...primaryQuad,
         purpose: PLANET_PURPOSES[cp.id] || "General auspicious endeavors",
       },
+      rashiDirectional: rashiQuad,
     };
   }
 
@@ -452,75 +563,77 @@ export function calculateAshtakavarga(ephemeris: EphemerisResult): AshtakavargaR
     planetDirections,
   };
 
-  // 🏡 Ascendant (Lagna) Bhinnashtakavarga Directional Plot / Land Purchase Analysis
-  const lagnaBav = bavResults["Lagna"];
-  const lagnaEast = lagnaBav ? lagnaBav.directional.east : 0;
-  const lagnaSouth = lagnaBav ? lagnaBav.directional.south : 0;
-  const lagnaWest = lagnaBav ? lagnaBav.directional.west : 0;
-  const lagnaNorth = lagnaBav ? lagnaBav.directional.north : 0;
+  // Rashi-fixed Zodiacal Vastu Directional Analysis (Aries/Leo/Sag = East/Agni, etc.)
+  const savRashiQuad = summarizeQuadrantBindus(sarvaRashiBindus);
+  const rashiDirectionalList: DirectionalStrength[] = ZODIAC_RASHI_DIRECTIONS.map((meta) => {
+    const bindus = savRashiQuad[meta.key];
+    const houses = meta.signIndices.map((sIdx) => ((sIdx - lagnaRashiIndex + 12) % 12) + 1) as [number, number, number];
+    return {
+      direction: meta.direction,
+      sanskritName: meta.sanskritName,
+      hindiName: meta.hindiName,
+      houses,
+      trikonaName: meta.trikonaName,
+      element: meta.element,
+      bindus,
+      percentage: Math.round((bindus / 337) * 100),
+      significance: meta.significance,
+      recommendedActivities: meta.recommendedActivities,
+    };
+  });
+  const sortedRashiDirections = [...rashiDirectionalList].sort((a, b) => b.bindus - a.bindus);
+  const rashiPlanetDirections: AshtakavargaDirectionAnalysis["planetDirections"] = {};
+  for (const cp of allEntities) {
+    const b = bavResults[cp.id];
+    if (!b || !b.rashiDirectional) continue;
+    rashiPlanetDirections[cp.id] = {
+      planetId: cp.id,
+      planetName: cp.name,
+      sanskritName: (cp as any).sanskrit || (cp as any).sanskritName || cp.name,
+      symbol: cp.symbol,
+      color: cp.color,
+      east: b.rashiDirectional.east,
+      south: b.rashiDirectional.south,
+      west: b.rashiDirectional.west,
+      north: b.rashiDirectional.north,
+      bestDirection: b.rashiDirectional.bestDirection,
+      bestBindus: b.rashiDirectional.bestBindus,
+      purpose: b.directional.purpose,
+    };
+  }
+  const rashiDirectionalAnalysis: AshtakavargaDirectionAnalysis = {
+    overall: {
+      east: savRashiQuad.east,
+      south: savRashiQuad.south,
+      west: savRashiQuad.west,
+      north: savRashiQuad.north,
+      directions: rashiDirectionalList,
+      bestDirection: sortedRashiDirections[0],
+    },
+    planetDirections: rashiPlanetDirections,
+  };
 
-  const rawPlotDirections = [
-    {
-      direction: "East" as const,
-      sanskritName: "Purva (पूर्व)",
-      hindiName: "पूर्व दिशा",
-      houses: [1, 5, 9] as [number, number, number],
-      trikonaName: "Dharma Trikona (धर्म त्रिकोण)",
-      element: "Fire (Agni / अग्नि)",
-      bindus: lagnaEast,
-      percentage: Math.round((lagnaEast / 49) * 100),
-      vastuGuidelines: [
-        "Ideal for residential plots with slope descending towards East or North-East (Ishanya).",
-        "Plot entrance facing East brings Surya's blessings, robust physical health, societal dignity, and lineage vitality.",
-        "Ensure maximum open space in East and minimal heavy obstruction along the eastern boundary.",
-      ],
-    },
-    {
-      direction: "South" as const,
-      sanskritName: "Dakshina (दक्षिण)",
-      hindiName: "दक्षिण दिशा",
-      houses: [2, 6, 10] as [number, number, number],
-      trikonaName: "Artha Trikona (अर्थ त्रिकोण)",
-      element: "Earth (Prithvi / पृथ्वी)",
-      bindus: lagnaSouth,
-      percentage: Math.round((lagnaSouth / 49) * 100),
-      vastuGuidelines: [
-        "Optimal for commercial plots, industrial real estate, corporate offices, or wealth-generating assets.",
-        "Ensure the southern perimeter is elevated, heavy, and solid to ground and preserve financial gains.",
-        "Avoid low-lying or declining slopes towards South; combine with North-facing interior entrance.",
-      ],
-    },
-    {
-      direction: "West" as const,
-      sanskritName: "Pashchima (पश्चिम)",
-      hindiName: "पश्चिम दिशा",
-      houses: [3, 7, 11] as [number, number, number],
-      trikonaName: "Kama Trikona (काम त्रिकोण)",
-      element: "Air (Vayu / वायु)",
-      bindus: lagnaWest,
-      percentage: Math.round((lagnaWest / 49) * 100),
-      vastuGuidelines: [
-        "Highly lucrative for trading centers, retail complexes, rental commercial lands, and partnership hubs.",
-        "Elevated western boundary with heavy perimeter planting safeguards steady profit inflows.",
-        "Facilitates public networking, large client footfall, and fulfillment of material ambitions.",
-      ],
-    },
-    {
-      direction: "North" as const,
-      sanskritName: "Uttara (उत्तर)",
-      hindiName: "उत्तर दिशा",
-      houses: [4, 8, 12] as [number, number, number],
-      trikonaName: "Moksha Trikona (मोक्ष त्रिकोण)",
-      element: "Water (Jala / जल)",
-      bindus: lagnaNorth,
-      percentage: Math.round((lagnaNorth / 49) * 100),
-      vastuGuidelines: [
-        "Supreme direction for tranquil family homes, ancestral sanctums, and perpetual wealth (Kubera Sthana).",
-        "Keep the northern and north-eastern boundary wide, open, and cleanly graded with underground water reserves.",
-        "Bestows mental tranquility, high intellectual accomplishments, domestic bliss, and financial liquidity.",
-      ],
-    },
-  ];
+  // 🏡 Ascendant (Lagna) Bhinnashtakavarga Directional Plot / Land Purchase Analysis (Fixed Zodiacal Sign Triads)
+  const lagnaBav = bavResults["Lagna"];
+  const lagnaRashiDir = lagnaBav?.rashiDirectional;
+
+  const rawPlotDirections = ZODIAC_RASHI_DIRECTIONS.map((meta) => {
+    const bindus = lagnaRashiDir ? lagnaRashiDir[meta.key] : 0;
+    const houses = meta.signIndices.map((sIdx) => ((sIdx - lagnaRashiIndex + 12) % 12) + 1) as [number, number, number];
+    const rashiNames = meta.signIndices.map((sIdx) => RASHIS[sIdx].sanskritName) as [string, string, string];
+    return {
+      direction: meta.direction,
+      sanskritName: meta.sanskritName,
+      hindiName: meta.hindiName,
+      houses,
+      rashiNames,
+      trikonaName: meta.trikonaName,
+      element: meta.element,
+      bindus,
+      percentage: Math.round((bindus / 49) * 100),
+      vastuGuidelines: meta.vastuGuidelines,
+    };
+  });
 
   // Sort descending by bindus to determine rankings
   const sortedPlotDirections = [...rawPlotDirections].sort((a, b) => b.bindus - a.bindus);
@@ -533,7 +646,7 @@ export function calculateAshtakavarga(ephemeris: EphemerisResult): AshtakavargaR
 
     if (rank === 1) {
       status = "Highly Auspicious";
-      plotVerdict = `Primary & Most Auspicious Direction: Highest bindu concentration (${d.bindus} Bindus / ${d.percentage}%) in Lagna BAV guarantees maximum physical vitality, wealth retention, and structural harmony. Recommended prime sector to purchase land, plots, or construct residences.`;
+      plotVerdict = `Primary & Most Auspicious Direction: Highest bindu concentration (${d.bindus} Bindus / ${d.percentage}%) in Lagna BAV across ${d.rashiNames.join(", ")} guarantees maximum physical vitality, wealth retention, and structural harmony. Recommended prime sector to purchase land, plots, or construct residences.`;
     } else if (rank === 2) {
       status = "Favorable";
       plotVerdict = `Secondary Favorable Direction: Strong supporting bindu score (${d.bindus} Bindus) suitable for secondary investments, rental estates, or business infrastructure.`;
@@ -553,9 +666,6 @@ export function calculateAshtakavarga(ephemeris: EphemerisResult): AshtakavargaR
     };
   });
 
-  const bestRashiIndices = bestPlotDir.houses.map((h) => (lagnaRashiIndex + h - 1) % 12);
-  const rashiNames = bestRashiIndices.map((idx) => RASHIS[idx].sanskritName);
-
   const lagnaPlotPurchase: LagnaPlotPurchaseAnalysis = {
     bestDirection: bestPlotDir.direction,
     bestBindus: bestPlotDir.bindus,
@@ -565,9 +675,9 @@ export function calculateAshtakavarga(ephemeris: EphemerisResult): AshtakavargaR
     hindiName: bestPlotDir.hindiName,
     element: bestPlotDir.element,
     trikonaName: bestPlotDir.trikonaName,
-    rashiNames,
+    rashiNames: bestPlotDir.rashiNames,
     houseNumbers: bestPlotDir.houses,
-    plotPurchaseRecommendation: `As per classical Parashari Ashtakavarga and Vastu Shastra principles, your Ascendant (Lagna) Bhinnashtakavarga concentrates its highest directional strength in the ${bestPlotDir.direction} (${bestPlotDir.sanskritName}) with ${bestPlotDir.bindus} Bindus (${bestPlotDir.percentage}%). Purchasing a plot or land in the ${bestPlotDir.direction} sector (relative to your birthplace or city center) provides the strongest karmic alignment for physical vitality, wealth accumulation, and architectural peace.`,
+    plotPurchaseRecommendation: `As per classical Parashari Ashtakavarga and Vastu Shastra principles, your Ascendant (Lagna) Bhinnashtakavarga concentrates its highest directional strength in the ${bestPlotDir.direction} (${bestPlotDir.sanskritName}) across ${bestPlotDir.rashiNames.join(", ")} (${bestPlotDir.element}) with ${bestPlotDir.bindus} Bindus (${bestPlotDir.percentage}%). Purchasing a plot or land in the ${bestPlotDir.direction} sector provides the strongest karmic alignment for physical vitality, wealth accumulation, and architectural peace.`,
     directionalRankings,
   };
 
@@ -578,6 +688,7 @@ export function calculateAshtakavarga(ephemeris: EphemerisResult): AshtakavargaR
     bav: bavResults,
     lagnaRashiIndex,
     directionalAnalysis,
+    rashiDirectionalAnalysis,
     lagnaPlotPurchase,
   };
 }

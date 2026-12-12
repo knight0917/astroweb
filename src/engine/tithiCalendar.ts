@@ -7,7 +7,7 @@
 
 import * as Astronomy from "astronomy-engine";
 import { GeoLocation } from "./types";
-import { getAyanamsha, toSiderealLongitude } from "./ayanamsha";
+import { getApparentAyanamsha, toSiderealLongitude } from "./ayanamsha";
 import { getNakshatra, getRashi } from "./rashiNakshatra";
 import { TITHI_NAMES, YOGA_NAMES, KARANA_NAMES } from "./constants";
 
@@ -390,7 +390,7 @@ export function calculateNakshatraEndTime(
 
   const getMoonSidereal = (t: number) => {
     const astroTime = Astronomy.MakeTime(new Date(t));
-    const ayan = getAyanamsha(astroTime.ut, ayanamshaType as any);
+    const ayan = getApparentAyanamsha(astroTime, ayanamshaType as any);
     const moonEcl = Astronomy.Ecliptic(Astronomy.GeoVector(Astronomy.Body.Moon, astroTime, true));
     return toSiderealLongitude(moonEcl.elon, ayan);
   };
@@ -504,7 +504,7 @@ export function calculateYogaEndTime(
 
   const getYogaSum = (t: number) => {
     const astroTime = Astronomy.MakeTime(new Date(t));
-    const ayan = getAyanamsha(astroTime.ut, ayanamshaType as any);
+    const ayan = getApparentAyanamsha(astroTime, ayanamshaType as any);
     const sunEcl = Astronomy.Ecliptic(Astronomy.GeoVector(Astronomy.Body.Sun, astroTime, true));
     const moonEcl = Astronomy.Ecliptic(Astronomy.GeoVector(Astronomy.Body.Moon, astroTime, true));
     return (
@@ -1315,8 +1315,7 @@ export function getMonthlyTithiCalendar(
     const dateAnchor = new Date(Date.UTC(year, month - 1, utcDayAdjustment, Math.floor(utcHour), Math.round((utcHour % 1) * 60)));
 
     const astroTime = Astronomy.MakeTime(dateAnchor);
-    const jd = astroTime.ut;
-    const ayanamsha = getAyanamsha(jd, ayanamshaType as any);
+    const ayanamsha = getApparentAyanamsha(astroTime, ayanamshaType as any);
 
     // Compute Sun & Moon coordinates
     const sunGeo = Astronomy.GeoVector(Astronomy.Body.Sun, astroTime, true);
@@ -1340,7 +1339,7 @@ export function getMonthlyTithiCalendar(
     const prevAmavasyaTime = Astronomy.MakeTime(prevAmavasyaDate);
     const amavasyaSunGeo = Astronomy.GeoVector(Astronomy.Body.Sun, prevAmavasyaTime, true);
     const amavasyaSunEcl = Astronomy.Ecliptic(amavasyaSunGeo);
-    const amavasyaSunSidereal = toSiderealLongitude(amavasyaSunEcl.elon, getAyanamsha(prevAmavasyaTime.ut, ayanamshaType as any));
+    const amavasyaSunSidereal = toSiderealLongitude(amavasyaSunEcl.elon, getApparentAyanamsha(prevAmavasyaTime, ayanamshaType as any));
     const amantaSunSign = Math.floor(amavasyaSunSidereal / 30);
     const lunarMasaIdx = (amantaSunSign + 1) % 12;
     const masaMeta = LUNAR_MASA_NAMES[lunarMasaIdx];

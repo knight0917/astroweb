@@ -52,21 +52,10 @@ export function applyTrikonaShodhana(rawBindus: number[]): number[] {
       reduced[s2] -= minB;
       reduced[s3] -= minB;
     } else if (zerosCount === 1) {
-      if (b1 === 0) {
-        const minB = Math.min(b2, b3);
-        reduced[s2] -= minB;
-        reduced[s3] -= minB;
-      } else if (b2 === 0) {
-        const minB = Math.min(b1, b3);
-        reduced[s1] -= minB;
-        reduced[s3] -= minB;
-      } else {
-        const minB = Math.min(b1, b2);
-        reduced[s1] -= minB;
-        reduced[s2] -= minB;
-      }
+      // Classical BPHS Ch. 67 / C.S. Patel / Narasimha Rao rule:
+      // If one sign of a trine holds 0 bindus, no subtraction is made on the other two signs.
     } else if (zerosCount === 2) {
-      // If two are zero, the remaining one becomes zero per Patel (1957)
+      // If two are zero, the remaining one becomes zero per Patel (1957) / Prasna Marga
       reduced[s1] = 0;
       reduced[s2] = 0;
       reduced[s3] = 0;
@@ -93,7 +82,8 @@ export function applyEkadhipatyaShodhana(trikonaReduced: number[], occupiedSigns
     const occ1 = occupiedSigns.has(s1);
     const occ2 = occupiedSigns.has(s2);
 
-    if (b1 === 0 && b2 === 0) continue;
+    // Classical BPHS Ch. 67 / Patel rule: if either dual-lord sign has 0 bindus, no reduction applies.
+    if (b1 === 0 || b2 === 0) continue;
 
     // Case 1: Both signs unoccupied by planets
     if (!occ1 && !occ2) {

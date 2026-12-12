@@ -13,7 +13,7 @@
 import { EphemerisResult } from "./types";
 import { RASHI_NAMES } from "./constants";
 import { calculateVargaSign } from "./shodashavarga";
-import { calculateAshtakavarga } from "./ashtakavarga";
+import { evaluatePatelAshtakavarga } from "./patelAshtakavarga";
 
 export interface SpecialLagnaInfo {
   id: string;
@@ -113,11 +113,6 @@ const VISHNU_AVATARA_MAPPING: Record<string, { name: string; sanskrit: string; a
   Saturn: { name: "Sri Kurma", sanskrit: "श्री कूर्म", archetype: "The Cosmic Tortoise of Endurance", virtue: "Infinite Patience, Pillar of Support & Karmic Discipline" },
   Rahu: { name: "Sri Varaha", sanskrit: "श्री वराह", archetype: "The Divine Boar Uplifter of the Earth", virtue: "Rescuing from Dark Depths, Occult Power & Unearthing Truth" },
   Ketu: { name: "Sri Matsya", sanskrit: "श्री मत्स्य", archetype: "The Primordial Fish Savior", virtue: "Cosmic Salvation, Spiritual Liberation & Secret Vedas" },
-};
-
-const RASHI_PINDA_MULTIPLIERS = [7, 10, 8, 4, 10, 5, 7, 8, 9, 5, 11, 12];
-const GRAHA_PINDA_MULTIPLIERS: Record<string, number> = {
-  Sun: 5, Moon: 5, Mars: 8, Mercury: 5, Jupiter: 10, Venus: 7, Saturn: 5,
 };
 
 export function evaluateBphsCore(natalEphem: EphemerisResult): BphsCoreReport {
@@ -313,64 +308,19 @@ export function evaluateBphsCore(natalEphem: EphemerisResult): BphsCoreReport {
 
   // -------------------------------------------------------------------------
   // 4. ASHTAKAVARGA SHODHANA & PINDA SADHANA (BPHS Chapters 66–70)
+  // Delegate to unified classical Shodhana & Pinda calculator (Sign-based Graha Pinda)
   // -------------------------------------------------------------------------
-  const ashtakavarga = calculateAshtakavarga(natalEphem);
-  const ashtakavargaPindas: AshtakavargaPindaReport[] = [];
-  let totalSarvaYogaPinda = 0;
-
-  const classical7 = ["Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn"];
-
-  classical7.forEach((pName) => {
-    const origBav = ashtakavarga.bav[pName]?.rashiBindus || [4,4,4,4,4,4,4,4,4,4,4,4];
-    
-    // Trikona Shodhana: Fire (0,4,8), Earth (1,5,9), Air (2,6,10), Water (3,7,11)
-    const trikonaReduced = [...origBav];
-    for (let t = 0; t < 4; t++) {
-      const i1 = t, i2 = t + 4, i3 = t + 8;
-      const minVal = Math.min(trikonaReduced[i1], trikonaReduced[i2], trikonaReduced[i3]);
-      trikonaReduced[i1] -= minVal;
-      trikonaReduced[i2] -= minVal;
-      trikonaReduced[i3] -= minVal;
-    }
-
-    // Ekadhipatya Shodhana: Dual-sign reductions
-    const ekadhipatyaReduced = [...trikonaReduced];
-    const pairs = [[0, 7], [1, 6], [2, 5], [8, 11], [9, 10]]; // Mars, Venus, Mercury, Jupiter, Saturn
-    pairs.forEach(([s1, s2]) => {
-      const minVal = Math.min(ekadhipatyaReduced[s1], ekadhipatyaReduced[s2]);
-      if (ekadhipatyaReduced[s1] > 0 && ekadhipatyaReduced[s2] > 0) {
-        ekadhipatyaReduced[s1] -= minVal;
-        ekadhipatyaReduced[s2] -= minVal;
-      }
-    });
-
-    // Rashi Pinda calculation
-    let rashiPinda = 0;
-    for (let i = 0; i < 12; i++) {
-      rashiPinda += ekadhipatyaReduced[i] * RASHI_PINDA_MULTIPLIERS[i];
-    }
-
-    // Graha Pinda calculation
-    let grahaPinda = 0;
-    classical7.forEach((g) => {
-      const gHouse = (planets as any)[g]?.house || 1;
-      const gSign = (ascSign + gHouse - 1) % 12;
-      grahaPinda += ekadhipatyaReduced[gSign] * (GRAHA_PINDA_MULTIPLIERS[g] || 5);
-    });
-
-    const yogaPinda = rashiPinda + grahaPinda;
-    totalSarvaYogaPinda += yogaPinda;
-
-    ashtakavargaPindas.push({
-      planetName: pName,
-      originalBindus: origBav,
-      trikonaReducedBindus: trikonaReduced,
-      ekadhipatyaReducedBindus: ekadhipatyaReduced,
-      rashiPinda,
-      grahaPinda,
-      yogaPinda,
-    });
-  });
+  const patelAv = evaluatePatelAshtakavarga(natalEphem);
+  const ashtakavargaPindas: AshtakavargaPindaReport[] = patelAv.shodhyaPindas.map((p) => ({
+    planetName: p.planetName,
+    originalBindus: p.rawBindus,
+    trikonaReducedBindus: p.trikonaReducedBindus,
+    ekadhipatyaReducedBindus: p.ekadhipatyaReducedBindus,
+    rashiPinda: p.rashiPinda,
+    grahaPinda: p.grahaPinda,
+    yogaPinda: p.shodhyaPinda,
+  }));
+  const totalSarvaYogaPinda = patelAv.sarvashtakaShodhyaPindaTotal;
 
   // -------------------------------------------------------------------------
   // 5. VISHNU AVATARA ARCHETYPES (BPHS Chapter 2)

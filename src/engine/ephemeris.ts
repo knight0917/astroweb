@@ -7,11 +7,12 @@ import type {
   HouseSystem,
   NodeType,
 } from "./types";
-import { getAyanamsha, toSiderealLongitude } from "./ayanamsha";
+import { getApparentAyanamsha, toSiderealLongitude } from "./ayanamsha";
 import { getRashi, getNakshatra, getHouse } from "./rashiNakshatra";
 import { calculateAscendantAndAngles, getEclipticObliquityDegrees } from "./ascendant";
 import { PLANET_METADATA, TITHI_NAMES, YOGA_NAMES, KARANA_NAMES } from "./constants";
-import { calculateUpagrahas } from "./upagrahas";
+import { calculateUpagrahas, resolveLocalSolarDayBounds } from "./upagrahas";
+import { resolveTimezoneOffset } from "./timeUtils";
 import { calculateTithiEndTime, calculateNakshatraEndTime } from "./tithiCalendar";
 
 const ASTRONOMY_BODIES: Record<string, Astronomy.Body> = {
@@ -27,29 +28,27 @@ const ASTRONOMY_BODIES: Record<string, Astronomy.Body> = {
   Pluto: Astronomy.Body.Pluto,
 };
 
+const MEAN_NODE_SPEED_DEG_PER_DAY = -1934.1361849 / 36525.0;
+
 function getMeanLunarNodeTropical(daysSinceJ2000: number): number {
   const days = daysSinceJ2000 > 1000000 ? daysSinceJ2000 - 2451545.0 : daysSinceJ2000;
   const T = days / 36525.0;
-  let node = 125.044555 - 1934.1361849 * T + 0.0020762 * T * T + (T * T * T) / 467410.0;
+  const node = 125.044555 - 1934.1361849 * T + 0.0020762 * T * T + (T * T * T) / 467410.0;
   return ((node % 360) + 360) % 360;
 }
 
-function getTrueLunarNodeTropical(daysSinceJ2000: number): number {
-  const days = daysSinceJ2000 > 1000000 ? daysSinceJ2000 - 2451545.0 : daysSinceJ2000;
-  const T = days / 36525.0;
-  const meanNode = getMeanLunarNodeTropical(days);
-  const M_sun = ((357.52772 + 35999.05034 * T) % 360) * (Math.PI / 180);
-  const M_moon = ((134.96298 + 477198.867398 * T) % 360) * (Math.PI / 180);
-  const D_elong = ((297.85036 + 445267.111480 * T) % 360) * (Math.PI / 180);
-  const F_arg = ((93.27191 + 483202.017538 * T) % 360) * (Math.PI / 180);
-
-  const correction =
-    -1.4979 * Math.sin(2 * (D_elong - F_arg)) -
-    0.206 * Math.sin(2 * D_elong) -
-    0.1699 * Math.sin(M_sun) +
-    0.049 * Math.sin(2 * (D_elong - M_moon));
-
-  return (((meanNode + correction) % 360) + 360) % 360;
+/**
+ * Computes the exact osculating True Lunar North Node (Rahu) in True Ecliptic of Date
+ * from the Moon's geocentric state vector h = r x v.
+ */
+function getTrueLunarNodeTropical(astroTime: Astronomy.AstroTime): number {
+  const state = Astronomy.GeoMoonState(astroTime);
+  const hx = state.y * state.vz - state.z * state.vy;
+  const hy = state.z * state.vx - state.x * state.vz;
+  const hz = state.x * state.vy - state.y * state.vx;
+  const hVec = new Astronomy.Vector(hx, hy, hz, astroTime);
+  const ecl = Astronomy.Ecliptic(hVec);
+  return ((ecl.elon + 90) % 360 + 360) % 360;
 }
 
 function eclipticLonToHorizon(
@@ -77,14 +76,15 @@ export function calculateVedicEphemeris(
   houseSystem: HouseSystem = "WholeSign",
   nodeType: NodeType = "Mean"
 ): EphemerisResult {
-  const cacheKey = `${date.getTime()}_${(location.latitude || 0).toFixed(4)}_${(location.longitude || 0).toFixed(4)}_${location.elevation || 0}_${ayanamshaType}_${houseSystem}_${nodeType}`;
+  const safeTzOffset = resolveTimezoneOffset(location);
+  const cacheKey = `${date.getTime()}_${(location.latitude || 0).toFixed(4)}_${(location.longitude || 0).toFixed(4)}_${location.elevation || 0}_${safeTzOffset}_${ayanamshaType}_${houseSystem}_${nodeType}`;
   if (ephemerisCache.has(cacheKey)) {
     return ephemerisCache.get(cacheKey)!;
   }
 
   const astroTime = Astronomy.MakeTime(date);
   const jd = astroTime.ut;
-  const ayanamsha = getAyanamsha(jd, ayanamshaType);
+  const ayanamsha = getApparentAyanamsha(astroTime, ayanamshaType);
 
   const observer = new Astronomy.Observer(
     location.latitude,
@@ -95,7 +95,9 @@ export function calculateVedicEphemeris(
   const angles = calculateAscendantAndAngles(astroTime, location.latitude, location.longitude, ayanamsha);
   const ascLon = angles.ascendant.siderealLongitude;
   const planets: Record<string, CelestialBodyPosition> = {};
-  const nextHourTime = Astronomy.MakeTime(new Date(date.getTime() + 3600 * 1000));
+  const halfStepMs = 1800 * 1000;
+  const prevHalfHourTime = Astronomy.MakeTime(new Date(date.getTime() - halfStepMs));
+  const nextHalfHourTime = Astronomy.MakeTime(new Date(date.getTime() + halfStepMs));
 
   for (const [name, body] of Object.entries(ASTRONOMY_BODIES)) {
     const geoVec = Astronomy.GeoVector(body, astroTime, true);
@@ -103,9 +105,9 @@ export function calculateVedicEphemeris(
     const tropicalLon = ecliptic.elon;
     const siderealLon = toSiderealLongitude(tropicalLon, ayanamsha);
 
-    const nextGeoVec = Astronomy.GeoVector(body, nextHourTime, true);
-    const nextEcliptic = Astronomy.Ecliptic(nextGeoVec);
-    let speedDegPerDay = ((nextEcliptic.elon - tropicalLon + 540) % 360 - 180) * 24;
+    const prevEcliptic = Astronomy.Ecliptic(Astronomy.GeoVector(body, prevHalfHourTime, true));
+    const nextEcliptic = Astronomy.Ecliptic(Astronomy.GeoVector(body, nextHalfHourTime, true));
+    const speedDegPerDay = (((nextEcliptic.elon - prevEcliptic.elon + 540) % 360) - 180) * 24;
     const isRetrograde = speedDegPerDay < 0;
 
     const eq = Astronomy.Equator(body, astroTime, observer, true, true);
@@ -139,12 +141,20 @@ export function calculateVedicEphemeris(
     };
   }
 
-  const rahuTropical = nodeType === "True" ? getTrueLunarNodeTropical(jd) : getMeanLunarNodeTropical(jd);
+  const rahuTropical = nodeType === "True" ? getTrueLunarNodeTropical(astroTime) : getMeanLunarNodeTropical(jd);
   const ketuTropical = (rahuTropical + 180) % 360;
   const rahuSidereal = toSiderealLongitude(rahuTropical, ayanamsha);
   const ketuSidereal = (rahuSidereal + 180) % 360;
   const rahuHor = eclipticLonToHorizon(rahuTropical, astroTime, observer);
   const ketuHor = eclipticLonToHorizon(ketuTropical, astroTime, observer);
+
+  let nodeSpeedDegPerDay = MEAN_NODE_SPEED_DEG_PER_DAY;
+  if (nodeType === "True") {
+    const prevNodeLon = getTrueLunarNodeTropical(prevHalfHourTime);
+    const nextNodeLon = getTrueLunarNodeTropical(nextHalfHourTime);
+    nodeSpeedDegPerDay = (((nextNodeLon - prevNodeLon + 540) % 360) - 180) * 24;
+  }
+  const nodeIsRetrograde = nodeSpeedDegPerDay < 0;
 
   planets["Rahu"] = {
     id: "Rahu",
@@ -154,8 +164,8 @@ export function calculateVedicEphemeris(
     color: "#78909C",
     tropicalLongitude: rahuTropical,
     siderealLongitude: rahuSidereal,
-    speed: -0.05295,
-    isRetrograde: true,
+    speed: nodeSpeedDegPerDay,
+    isRetrograde: nodeIsRetrograde,
     latitude: 0,
     distanceAU: 0.00257,
     altitude: rahuHor.altitude,
@@ -173,8 +183,8 @@ export function calculateVedicEphemeris(
     color: "#8D6E63",
     tropicalLongitude: ketuTropical,
     siderealLongitude: ketuSidereal,
-    speed: -0.05295,
-    isRetrograde: true,
+    speed: nodeSpeedDegPerDay,
+    isRetrograde: nodeIsRetrograde,
     latitude: 0,
     distanceAU: 0.00257,
     altitude: ketuHor.altitude,
@@ -185,7 +195,7 @@ export function calculateVedicEphemeris(
   };
 
   const sunSidereal = planets["Sun"].siderealLongitude;
-  const upagrahas = calculateUpagrahas(date, location, jd, sunSidereal, ascLon, ayanamsha);
+  const upagrahas = calculateUpagrahas(date, location, jd, sunSidereal, ascLon, ayanamsha, ayanamshaType);
 
   const cusps: number[] = [];
   for (let h = 0; h < 12; h++) {
@@ -205,7 +215,8 @@ export function calculateVedicEphemeris(
   const tithiProgress = (moonSunDiff % 12) / 12 * 100;
   const tithiName = TITHI_NAMES[tithiIndex % 15] || "Pratipada";
 
-  const dayIndex = date.getUTCDay();
+  const { sunriseDayOfWeek } = resolveLocalSolarDayBounds(date, location, true);
+  const dayIndex = sunriseDayOfWeek;
   const VARA_DATA = [
     { name: "Ravivara", sanskritName: "Ravivara", lord: "Sun" },
     { name: "Somavara", sanskritName: "Somavara", lord: "Moon" },
@@ -256,7 +267,6 @@ export function calculateVedicEphemeris(
   const tithiEnd = calculateTithiEndTime(date, location, ayanamshaType, date);
   const nakEnd = calculateNakshatraEndTime(date, location, ayanamshaType, date);
 
-  const safeTzOffset = location.timezoneOffsetHours ?? 5.5;
   const result: EphemerisResult = {
     utcDate: date.toISOString(),
     localDate: new Date(date.getTime() + safeTzOffset * 3600 * 1000).toISOString(),

@@ -39,8 +39,12 @@ export function getHouse(
 }
 
 export function formatDMS(deg: number): string {
+  if (!Number.isFinite(deg)) return `0° 00' 00"`;
   const signPrefix = deg < 0 ? "-" : "";
-  const totalSeconds = Math.round(Math.abs(deg) * 3600);
+  const absDeg = Math.abs(deg);
+  // Floor after a 1e-7" IEEE-754 float guard so near-cusp angles (< 30° or < 360°)
+  // render as 29° 59' 59" / 359° 59' 59" instead of overflowing to 30° 00' 00" / 360° 00' 00".
+  const totalSeconds = Math.floor(absDeg * 3600 + 1e-7);
   const degrees = Math.floor(totalSeconds / 3600);
   const remSeconds = totalSeconds % 3600;
   const minutes = Math.floor(remSeconds / 60);

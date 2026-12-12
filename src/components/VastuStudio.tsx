@@ -40,7 +40,7 @@ export default function VastuStudio() {
   const nativeMoonNak = natalEphem?.planets?.Moon?.nakshatra?.sanskritName || "Ashwini";
   const savList = useMemo(() => {
     if (!natalEphem) return [28, 30, 32, 29, 31, 33, 27, 34, 30, 29, 32, 28];
-    return calculateAshtakavarga(natalEphem).sarvaHouseBindus;
+    return calculateAshtakavarga(natalEphem).sarvaRashiBindus;
   }, [natalEphem]);
 
   // Master Vastu Synthesis

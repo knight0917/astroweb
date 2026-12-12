@@ -1,8 +1,9 @@
 import * as Astronomy from "astronomy-engine";
-import type { GeoLocation, SpecialPoint } from "./types";
+import type { AyanamshaType, GeoLocation, SpecialPoint } from "./types";
 import { getRashi, getNakshatra, getHouse } from "./rashiNakshatra";
 import { calculateTropicalAngles } from "./ascendant";
-import { toSiderealLongitude } from "./ayanamsha";
+import { getApparentAyanamsha, toSiderealLongitude } from "./ayanamsha";
+import { resolveTimezoneOffset } from "./timeUtils";
 
 const RISE_SET_CACHE_MAX = 512;
 const riseSetCache = new Map<
@@ -15,7 +16,7 @@ export function resolveLocalSolarDayBounds(
   location: GeoLocation,
   stepBackBeforeSunrise: boolean = true
 ): { sunriseMs: number; sunsetMs: number; nextSunriseMs: number; sunriseDayOfWeek: number } {
-  const tzOffset = location.timezoneOffsetHours ?? 5.5;
+  const tzOffset = resolveTimezoneOffset(location);
   const lat = Number.isFinite(location.latitude) ? location.latitude : 0;
   const lon = Number.isFinite(location.longitude) ? location.longitude : 0;
   const elev = Number.isFinite(location.elevation) ? (location.elevation as number) : 0;
@@ -95,7 +96,8 @@ export function calculateUpagrahas(
   julianDay: number,
   sunSiderealLon: number,
   ascendantSiderealLon: number,
-  ayanamsha: number
+  ayanamsha: number,
+  ayanamshaType?: AyanamshaType
 ): Record<string, SpecialPoint> {
   const upagrahas: Record<string, SpecialPoint> = {};
 
@@ -154,16 +156,26 @@ export function calculateUpagrahas(
     return idx >= 0 ? idx : 0;
   }
 
-  function getUpagrahaLongitude(targetPlanet: string, isDay: boolean, dayOfWeek: number): number {
+  function getUpagrahaLongitude(
+    targetPlanet: string,
+    isDay: boolean,
+    dayOfWeek: number,
+    segmentFraction: number = 0
+  ): number {
     const segIdx = getSegmentIndex(targetPlanet, isDay, dayOfWeek);
-    const targetMs = segmentStartMs + segIdx * segmentDurationMs;
+    const targetMs = segmentStartMs + (segIdx + segmentFraction) * segmentDurationMs;
     const targetAstroTime = Astronomy.MakeTime(new Date(targetMs));
     const targetAngles = calculateTropicalAngles(targetAstroTime, location.latitude, location.longitude);
-    return toSiderealLongitude(targetAngles.ascendant, ayanamsha);
+    const targetAyanamsha = ayanamshaType
+      ? getApparentAyanamsha(targetAstroTime, ayanamshaType)
+      : ayanamsha;
+    return toSiderealLongitude(targetAngles.ascendant, targetAyanamsha);
   }
 
-  const gulikaLon = getUpagrahaLongitude("Saturn", isDaytime, weekday);
-  const mandiLon = gulikaLon;
+  // Classical distinction: Gulika marks the rising degree at start of Saturn's 1/8th part;
+  // Mandi marks the midpoint rising degree of Saturn's 1/8th part.
+  const gulikaLon = getUpagrahaLongitude("Saturn", isDaytime, weekday, 0);
+  const mandiLon = getUpagrahaLongitude("Saturn", isDaytime, weekday, 0.5);
   const kalaLon = getUpagrahaLongitude("Sun", isDaytime, weekday);
   const mrityuLon = getUpagrahaLongitude("Mars", isDaytime, weekday);
   const ardhaPraharaLon = getUpagrahaLongitude("Mercury", isDaytime, weekday);

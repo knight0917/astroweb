@@ -355,7 +355,12 @@ export function evaluatePrastaraSecrets(
   const moonSignIdx = Math.floor(moonLon / 30);
   const moonDegInSign = moonLon % 30;
   const currentMoonKakshya = getKakshyaInfo(moonLon);
-  const MOON_DEG_PER_HOUR = 13.176358 / 24; // ~0.549015°/hour (~6.83h per 3.75° Kakshya)
+  const rawMoonSpeed = activeEphem.planets.Moon?.speed;
+  const moonDegPerDay =
+    typeof rawMoonSpeed === "number" && Number.isFinite(rawMoonSpeed) && rawMoonSpeed > 5 && rawMoonSpeed < 20
+      ? rawMoonSpeed
+      : 13.176358;
+  const MOON_DEG_PER_HOUR = moonDegPerDay / 24;
 
   const moodSwingTimeline: MoonKakshyaMoodSlot[] = KAKSHYA_LORDS_ORDER.map((lord, idx) => {
     const startDeg = idx * 3.75;

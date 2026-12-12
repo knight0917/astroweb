@@ -7,7 +7,7 @@
 import * as Astronomy from "astronomy-engine";
 import { EphemerisResult } from "./types";
 import { RASHI_NAMES } from "./constants";
-import { getAyanamsha } from "./ayanamsha";
+import { getApparentAyanamsha } from "./ayanamsha";
 import { calculateAshtakavarga } from "./ashtakavarga";
 import {
   evaluateTransitAshtakavarga,
@@ -475,7 +475,7 @@ export function calculateGochar(
 function getSaturnSiderealRashi(d: Date, ayanamshaType: any = "Lahiri"): number {
   const t = Astronomy.MakeTime(d);
   const pos = Astronomy.Ecliptic(Astronomy.GeoVector(Astronomy.Body.Saturn, t, false));
-  const ayan = getAyanamsha(t.ut, ayanamshaType);
+  const ayan = getApparentAyanamsha(t, ayanamshaType);
   const siderealLon = (pos.elon - ayan + 360) % 360;
   return Math.floor(siderealLon / 30);
 }

@@ -12,6 +12,7 @@ import { resolveLocalSolarDayBounds } from "./upagrahas";
 import { RASHI_NAMES } from "./constants";
 import { AshtakavargaResult, calculateAshtakavarga } from "./ashtakavarga";
 import { ClassicalSevenPlanet } from "./ashtakavargaPredictive";
+import { formatUtcDateToLocalParts, parseIsoDateAndTimeToUtc, stepCivilDate } from "./timeUtils";
 
 export type EventCategory =
   | "grihaPravesh"
@@ -489,7 +490,7 @@ export function evaluatePersonalBavMuhurta(
   }
 
   return {
-    dateIso: targetDate.toISOString().slice(0, 10),
+    dateIso: formatUtcDateToLocalParts(targetDate, location, "local").dateStr,
     category,
     transitMoonSignIndex,
     transitMoonSignName,
@@ -534,19 +535,14 @@ export function scanPersonalBavMuhurtaDates(
 } {
   const safeDays = Math.max(1, Math.min(31, Math.floor(days || 14)));
   const av = calculateAshtakavarga(natalEphemeris);
-  const baseMs = Date.UTC(
-    startDate.getUTCFullYear(),
-    startDate.getUTCMonth(),
-    startDate.getUTCDate(),
-    6,
-    30,
-    0
-  );
+  const startLocal = formatUtcDateToLocalParts(startDate, location, "local");
+  const startAnchor =
+    parseIsoDateAndTimeToUtc(startLocal.dateStr, "12:00:00", location)?.utcDate ?? startDate;
 
   const scannedDays: ScannedPersonalMuhurtaDay[] = [];
 
   for (let offset = 0; offset < safeDays; offset++) {
-    const d = new Date(baseMs + offset * 24 * 3600 * 1000);
+    const d = offset === 0 ? startAnchor : stepCivilDate(startAnchor, offset, "day", location).nextDate;
     const dayData = calculateDayMuhurta(d, location);
     const bavRes = evaluatePersonalBavMuhurta(natalEphemeris, d, location, ayanamsha, category, av);
 
@@ -564,7 +560,7 @@ export function scanPersonalBavMuhurtaDates(
     );
 
     scannedDays.push({
-      dateIso: d.toISOString().slice(0, 10),
+      dateIso: bavRes.dateIso,
       panchangaShuddhiScore: dayData.shuddhiScore,
       moonSignName: bavRes.transitMoonSignName,
       moonBavBindus: bavRes.moonBavBindus,

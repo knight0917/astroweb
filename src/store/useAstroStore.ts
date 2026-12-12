@@ -9,6 +9,7 @@ import {
 import { POPULAR_CITIES } from "../engine/constants";
 import { calculateVedicEphemeris } from "../engine/ephemeris";
 import { resolveInitialLiveLocation, detectLiveBrowserLocation } from "../engine/geocoding";
+import { resolveLocationForInstant, stepCivilDate } from "../engine/timeUtils";
 import {
   CachedDobEntry,
   STORAGE_RECENT_DOBS_KEY,
@@ -761,17 +762,19 @@ export const useAstroStore = create<AstroState>((set, get) => ({
 
   setDate: (date) => {
     const { location, ayanamsha, houseSystem, nodeType, activeProfileId, activeProfileName, gender, isPlaying, cachedDobs } = get();
+    const resolvedLocation = resolveLocationForInstant(location, date);
     if (!isPlaying) {
-      saveActiveChartToStorage(date, location, ayanamsha, activeProfileName, gender, activeProfileId);
+      saveActiveChartToStorage(date, resolvedLocation, ayanamsha, activeProfileName, gender, activeProfileId);
     }
     const matched = !isPlaying
-      ? cachedDobs.find((e) => isCachedDobMatch(e, date, location, gender, false))
+      ? cachedDobs.find((e) => isCachedDobMatch(e, date, resolvedLocation, gender, false))
       : null;
     set({
       isLive: false,
       currentDate: date,
+      location: resolvedLocation,
       activeCachedDobId: matched?.id ?? null,
-      ephemeris: calculateVedicEphemeris(date, location, ayanamsha, houseSystem, nodeType),
+      ephemeris: calculateVedicEphemeris(date, resolvedLocation, ayanamsha, houseSystem, nodeType),
     });
     syncGlobalLiveInterval(get, set);
   },
@@ -811,7 +814,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
       return null;
     }
     const state = get();
-    const nextLoc = options.location ?? state.location;
+    const nextLoc = resolveLocationForInstant(options.location ?? state.location, date);
     const nextGender = options.gender ?? state.gender;
     const nextProfileName =
       options.profileName !== undefined ? options.profileName : null;
@@ -938,42 +941,24 @@ export const useAstroStore = create<AstroState>((set, get) => ({
   },
 
   stepTime: (amount, unit) => {
-    const { currentDate, setDate } = get();
-    const d = new Date(currentDate);
-
-    switch (unit) {
-      case "minute":
-        d.setMinutes(d.getMinutes() + amount);
-        break;
-      case "hour":
-        d.setHours(d.getHours() + amount);
-        break;
-      case "day":
-        d.setDate(d.getDate() + amount);
-        break;
-      case "month":
-        d.setMonth(d.getMonth() + amount);
-        break;
-      case "year":
-        d.setFullYear(d.getFullYear() + amount);
-        break;
-      case "century":
-        d.setFullYear(d.getFullYear() + amount * 100);
-        break;
+    const { currentDate, location, setDate } = get();
+    const { nextDate, resolvedLocation } = stepCivilDate(currentDate, amount, unit, location);
+    if (resolvedLocation !== location) {
+      set({ location: resolvedLocation });
     }
-
-    setDate(d);
+    setDate(nextDate);
   },
 
   setLocation: (loc) => {
     const state = get();
-    const refined = maybeRefineRecentCachedDob(state, { location: loc });
-    saveActiveChartToStorage(state.currentDate, loc, state.ayanamsha, state.activeProfileName, state.gender, state.activeProfileId);
+    const resolvedLoc = state.isLive ? loc : resolveLocationForInstant(loc, state.currentDate);
+    const refined = maybeRefineRecentCachedDob(state, { location: resolvedLoc });
+    saveActiveChartToStorage(state.currentDate, resolvedLoc, state.ayanamsha, state.activeProfileName, state.gender, state.activeProfileId);
     set({
-      location: loc,
+      location: resolvedLoc,
       cachedDobs: refined.cachedDobs,
       activeCachedDobId: refined.activeCachedDobId,
-      ephemeris: calculateVedicEphemeris(state.currentDate, loc, state.ayanamsha, state.houseSystem, state.nodeType),
+      ephemeris: calculateVedicEphemeris(state.currentDate, resolvedLoc, state.ayanamsha, state.houseSystem, state.nodeType),
     });
   },
 

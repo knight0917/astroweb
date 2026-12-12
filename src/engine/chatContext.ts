@@ -7,6 +7,7 @@
  */
 
 import { EphemerisResult } from "./types";
+import { resolveTimezoneOffset, parseIsoDateAndTimeToUtc } from "./timeUtils";
 import { calculateVimshottariDasha, formatChatbotSixLevelSchedule } from "./dasha";
 import { calculateGochar } from "./gochar";
 import { calculateShodashavargaChart } from "./shodashavarga";
@@ -208,7 +209,7 @@ export function buildAstroDossier(
   const need = (...allowed: AstroConsultationIntent[]) => isAll || allowed.includes(intent);
   const birthDate = new Date(natalEphemeris.utcDate);
   const location = natalEphemeris.location;
-  const tzOffset = location.timezoneOffsetHours || 0;
+  const tzOffset = resolveTimezoneOffset(location, 0);
   const tzOffsetMs = tzOffset * 3600 * 1000;
   const localBirthDate = new Date(birthDate.getTime() + tzOffsetMs);
   const monthNames = [
@@ -1733,17 +1734,18 @@ export function buildAstroDossier(
   let matchmakingSummary = "";
   if (need("marriage") && matchmaking && matchmaking.boy && matchmaking.girl) {
     try {
-      const parseLocal = (iso: string, tz: number = 5.5) => {
+      const boyTzOffset = resolveTimezoneOffset(matchmaking.boy.location);
+      const girlTzOffset = resolveTimezoneOffset(matchmaking.girl.location);
+      const parseLocal = (iso: string, loc?: GeoLocation) => {
         const [dPart, tPart] = iso.split("T");
         if (!dPart || !tPart) return new Date(iso);
-        const [y, m, d] = dPart.split("-").map(Number);
-        const [h, min, sec = 0] = tPart.split(":").map(Number);
-        const utcMs = Date.UTC(y, m - 1, d, h || 0, min || 0, sec || 0) - tz * 3600 * 1000;
-        return new Date(utcMs);
+        const targetLoc = loc || { cityName: "Default", latitude: 25.4358, longitude: 81.8463, timezoneOffsetHours: 5.5 };
+        return parseIsoDateAndTimeToUtc(dPart, tPart, targetLoc)?.utcDate ?? new Date(iso);
       };
 
-      const boyUtc = parseLocal(matchmaking.boy.dateIso, matchmaking.boy.location?.timezoneOffsetHours || 5.5);
-      const girlUtc = parseLocal(matchmaking.girl.dateIso, matchmaking.girl.location?.timezoneOffsetHours || 5.5);
+      const boyUtc = parseLocal(matchmaking.boy.dateIso, matchmaking.boy.location);
+      const girlUtc = parseLocal(matchmaking.girl.dateIso, matchmaking.girl.location);
+      const fmtTz = (tz: number) => `UTC${tz >= 0 ? "+" : ""}${tz}`;
 
       const boyEphem = calculateVedicEphemeris(boyUtc, matchmaking.boy.location, natalEphemeris.ayanamshaType);
       const girlEphem = calculateVedicEphemeris(girlUtc, matchmaking.girl.location, natalEphemeris.ayanamshaType);
@@ -1783,11 +1785,11 @@ export function buildAstroDossier(
 
       matchmakingSummary = [
         "- **Dual Profile Identity in Matchmaking Suite:**",
-        "  - ♂ **Groom (वर):** " + matchmaking.boy.name + " • Born: " + matchmaking.boy.dateIso + " at " + matchmaking.boy.location.cityName + " (TZ: +" + (matchmaking.boy.location.timezoneOffsetHours || 5.5) + "h)",
+        "  - ♂ **Groom (वर):** " + matchmaking.boy.name + " • Born: " + matchmaking.boy.dateIso + " at " + matchmaking.boy.location.cityName + " (TZ: " + fmtTz(boyTzOffset) + ")",
         "    - **D1 Lagna:** " + boyD1.ascendant.vargaRashi.englishName + " (" + boyD1.ascendant.vargaRashi.sanskritName + ") at " + (boyEphem.ascendant.siderealLongitude % 30).toFixed(2) + "° (" + boyEphem.ascendant.nakshatra.sanskritName + " Pada " + (boyEphem.ascendant.nakshatra.pada || 1) + ")",
         "    - **Moon:** " + (boyEphem.planets.Moon?.rashi.englishName || "N/A") + " at " + ((boyEphem.planets.Moon?.siderealLongitude || 0) % 30).toFixed(2) + "° (" + (boyEphem.planets.Moon?.nakshatra.sanskritName || "") + " Pada " + (boyEphem.planets.Moon?.nakshatra.pada || 1) + ")",
         "    - **D9 Navamsha Lagna:** " + boyD9.ascendant.vargaRashi.englishName + " (" + boyD9.ascendant.vargaRashi.sanskritName + ")",
-        "  - ♀ **Bride (कन्या):** " + matchmaking.girl.name + " • Born: " + matchmaking.girl.dateIso + " at " + matchmaking.girl.location.cityName + " (TZ: +" + (matchmaking.girl.location.timezoneOffsetHours || 5.5) + "h)",
+        "  - ♀ **Bride (कन्या):** " + matchmaking.girl.name + " • Born: " + matchmaking.girl.dateIso + " at " + matchmaking.girl.location.cityName + " (TZ: " + fmtTz(girlTzOffset) + ")",
         "    - **D1 Lagna:** " + girlD1.ascendant.vargaRashi.englishName + " (" + girlD1.ascendant.vargaRashi.sanskritName + ") at " + (girlEphem.ascendant.siderealLongitude % 30).toFixed(2) + "° (" + girlEphem.ascendant.nakshatra.sanskritName + " Pada " + (girlEphem.ascendant.nakshatra.pada || 1) + ")",
         "    - **Moon:** " + (girlEphem.planets.Moon?.rashi.englishName || "N/A") + " at " + ((girlEphem.planets.Moon?.siderealLongitude || 0) % 30).toFixed(2) + "° (" + (girlEphem.planets.Moon?.nakshatra.sanskritName || "") + " Pada " + (girlEphem.planets.Moon?.nakshatra.pada || 1) + ")",
         "    - **D9 Navamsha Lagna:** " + girlD9.ascendant.vargaRashi.englishName + " (" + girlD9.ascendant.vargaRashi.sanskritName + ")",
@@ -2150,16 +2152,16 @@ export function buildAstroDossier(
       ? "Vayu (Air)"
       : "Jala (Water)";
 
-    const savList = ashtakavargaResult?.sarvaHouseBindus || (natalEphemeris as any).sarvashtakavarga || [28, 30, 32, 29, 31, 33, 27, 34, 30, 29, 32, 28];
+    const savList = ashtakavargaResult?.sarvaRashiBindus || (natalEphemeris as any).sarvashtakavarga || [28, 30, 32, 29, 31, 33, 27, 34, 30, 29, 32, 28];
     const vastuStrength = calculateAshtakavargaVastuStrength(savList);
     const jVastu = calculateJaiminiArudhaVastu(natalEphemeris);
 
     vastuSummary = [
       `- **Native's Astrological Vastu Alignment:**`,
       `  - Lagna: **${ascSign} (${ascTattva} Tattva)** • Moon Janma Nakshatra: **${moonNak}**`,
-      `  - **Personalized Ashtakavarga Directional Power (SAV Dik-Bala):**`,
-      `    - East (Dharma/Agni): **${vastuStrength.eastSAV} Bindus** | South (Artha/Prithvi): **${vastuStrength.southSAV} Bindus**`,
-      `    - West (Kama/Vayu): **${vastuStrength.westSAV} Bindus** | North (Moksha/Jala): **${vastuStrength.northSAV} Bindus**`,
+      `  - **Personalized Ashtakavarga Directional Power (SAV Rashi Dik-Bala):**`,
+      `    - East (Agni • Aries/Leo/Sag): **${vastuStrength.eastSAV} Bindus** | South (Prithvi • Taurus/Virgo/Cap): **${vastuStrength.southSAV} Bindus**`,
+      `    - West (Vayu • Gemini/Libra/Aqu): **${vastuStrength.westSAV} Bindus** | North (Jala • Cancer/Scorpio/Pis): **${vastuStrength.northSAV} Bindus**`,
       `  - **Peak Wealth & Opportunity Direction (Dhana-Disha):** **${vastuStrength.peakDirection}** (${vastuStrength.peakDirectionTheme})`,
       `  - **Sensitive Direction Requiring Shielding:** **${vastuStrength.vulnerableDirection}** (${vastuStrength.vulnerableDirectionWarning})`,
       `- **🕉️ Jaimini Arudha & Upapada Directional Alignment:**`,

@@ -4,6 +4,11 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BirthProfile, useAstroStore } from "../store/useAstroStore";
 import { POPULAR_CITIES } from "../engine/constants";
 import { GeoLocation } from "../engine/types";
+import {
+  civilPartsToUtcDate,
+  resolveLocationForInstant,
+  resolveTimezoneOffset,
+} from "../engine/timeUtils";
 import { PlaceAutocompleteInput } from "./PlaceAutocompleteInput";
 import { CachedDobChips } from "./CachedDobChips";
 import EditChartModal from "./EditChartModal";
@@ -59,7 +64,9 @@ export default function VerticalTimeTravel() {
   const [placeCountry, setPlaceCountry] = useState(location.country || "India");
   const [placeLat, setPlaceLat] = useState(location.latitude.toString());
   const [placeLon, setPlaceLon] = useState(location.longitude.toString());
-  const [placeTz, setPlaceTz] = useState(location.timezoneOffsetHours.toString());
+  const [placeTz, setPlaceTz] = useState(resolveTimezoneOffset(location).toString());
+  const [placeIanaTz, setPlaceIanaTz] = useState<string | undefined>(location.ianaTimezone);
+  const [dateTimeError, setDateTimeError] = useState("");
 
   // Sync time when not explicitly editing
   useEffect(() => {
@@ -80,34 +87,51 @@ export default function VerticalTimeTravel() {
     setPlaceCountry(location.country || "India");
     setPlaceLat(location.latitude.toString());
     setPlaceLon(location.longitude.toString());
-    setPlaceTz(location.timezoneOffsetHours.toString());
+    setPlaceTz(resolveTimezoneOffset(location).toString());
+    setPlaceIanaTz(location.ianaTimezone);
   }, [location]);
+
+  useEffect(() => {
+    if (dateTimeError) setDateTimeError("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [day, month, year, hour, minute, second]);
 
   const handleApplyDateTime = () => {
     const y = parseInt(year, 10);
-    const m = parseInt(month, 10) - 1;
+    const m = parseInt(month, 10);
     const d = parseInt(day, 10);
-    const h = parseInt(hour, 10) || 0;
-    const min = parseInt(minute, 10) || 0;
-    const s = parseInt(second, 10) || 0;
+    const h = parseInt(hour, 10);
+    const min = parseInt(minute, 10);
+    const s = parseInt(second, 10);
 
-    if (!isNaN(y) && !isNaN(m) && !isNaN(d)) {
-      const parsedUtcMs = Date.UTC(y, m, d, h, min, s);
-      const finalDate =
-        timeMode === "local"
-          ? new Date(parsedUtcMs - tzOffsetMs)
-          : new Date(parsedUtcMs);
+    const converted = civilPartsToUtcDate(
+      {
+        year: y,
+        month: m,
+        day: d,
+        hour: Number.isNaN(h) ? 0 : h,
+        minute: Number.isNaN(min) ? 0 : min,
+        second: Number.isNaN(s) ? 0 : s,
+      },
+      location,
+      timeMode
+    );
 
-      setIsLive(false);
-      applyDobDateTime(finalDate);
-      setIsEditingTime(false);
+    if (!converted) {
+      setDateTimeError("Enter a valid calendar date and time (HH:MM:SS).");
+      return;
     }
+
+    setDateTimeError("");
+    setIsLive(false);
+    applyDobDateTime(converted.utcDate, { location: converted.resolvedLocation });
+    setIsEditingTime(false);
   };
 
   const handleCitySelect = (cityName: string) => {
     const found = POPULAR_CITIES.find((c) => c.cityName === cityName);
     if (found) {
-      setLocation(found);
+      setLocation(resolveLocationForInstant(found, currentDate));
       setShowCustomPlace(false);
     }
   };
@@ -125,6 +149,7 @@ export default function VerticalTimeTravel() {
         longitude: Math.max(-180, Math.min(180, lon)),
         elevation: location.elevation || 10,
         timezoneOffsetHours: tz,
+        ianaTimezone: placeIanaTz,
       };
       setLocation(newLoc);
       setShowCustomPlace(false);
@@ -246,11 +271,13 @@ export default function VerticalTimeTravel() {
                     <PlaceAutocompleteInput
                       value={placeName}
                       onChange={setPlaceName}
+                      referenceDate={currentDate}
                       onSelectLocation={(loc) => {
                         setPlaceName(loc.cityName);
                         setPlaceLat(loc.latitude.toString());
                         setPlaceLon(loc.longitude.toString());
                         setPlaceTz(loc.timezoneOffsetHours.toString());
+                        setPlaceIanaTz(loc.ianaTimezone);
                       }}
                       placeholder="e.g. Mau, Ballia, Delhi, London..."
                     />
@@ -286,7 +313,10 @@ export default function VerticalTimeTravel() {
                         type="number"
                         step="0.5"
                         value={placeTz}
-                        onChange={(e) => setPlaceTz(e.target.value)}
+                        onChange={(e) => {
+                          setPlaceTz(e.target.value);
+                          setPlaceIanaTz(undefined);
+                        }}
                         className="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-lg p-1 text-xs font-mono font-bold text-slate-200"
                       />
                     </div>
@@ -356,6 +386,11 @@ export default function VerticalTimeTravel() {
               <span className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider block">
                 Edit Date & Time
               </span>
+              {dateTimeError && (
+                <div className="text-[10px] text-rose-300 bg-rose-950/60 border border-rose-700/60 rounded-lg px-2 py-1">
+                  {dateTimeError}
+                </div>
+              )}
 
               {/* Day / Month / Year */}
               <div className="grid grid-cols-3 gap-1.5">
