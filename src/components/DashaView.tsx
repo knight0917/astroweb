@@ -36,6 +36,10 @@ import {
   evaluateLagnaBavResilience,
 } from "../engine/ashtakavargaPredictive";
 import { evaluateAnnualAshtakavargaGrowth } from "../engine/ashtakavargaSecrets";
+import {
+  generateVargaAshtakavargaReport,
+  evaluateDashaPlanetVargaSupport,
+} from "../engine/vargaAshtakavarga";
 
 export default function DashaView() {
   const { ephemeris, currentDate, location, ayanamsha, houseSystem, nodeType } = useAstroStore();
@@ -63,7 +67,10 @@ export default function DashaView() {
     const md = evaluateDashaLordBav(active.mahadasha.name, ephemeris, av);
     const ad = evaluateDashaLordBav(active.antardasha.name, ephemeris, av);
     const lagnaRes = evaluateLagnaBavResilience(av, md);
-    return { md, ad, lagnaRes };
+    const vargaReport = generateVargaAshtakavargaReport(ephemeris, av);
+    const mdVarga = evaluateDashaPlanetVargaSupport(active.mahadasha.name, ephemeris, vargaReport);
+    const adVarga = evaluateDashaPlanetVargaSupport(active.antardasha.name, ephemeris, vargaReport);
+    return { md, ad, lagnaRes, mdVarga, adVarga };
   }, [ephemeris, active]);
 
   // Auto-expand current active 6-level Dasha chain (MD -> AD -> PD -> SD -> PrD) on initial render
@@ -571,6 +578,26 @@ export default function DashaView() {
                       )}
                     </div>
                   )}
+                  {activeDashaBav?.mdVarga && (
+                    <div className="pt-1 flex flex-wrap items-center gap-1 text-[9px] font-mono">
+                      <span className="text-slate-400 font-sans font-bold">Goel Varga:</span>
+                      {[activeDashaBav.mdVarga.d9, activeDashaBav.mdVarga.d10].map((v) => (
+                        <span
+                          key={v.vargaId}
+                          title={`${v.vargaId} (${v.vargaSignName}): ${v.evaluatedViaDispositor ? `via ${v.bavPlanetUsed} ` : ""}BAV ${v.vargaBavPoints} vs ${v.exactMathAvg.toFixed(2)} avg (${v.bavTier})`}
+                          className={`px-1.5 py-0.5 rounded border font-bold ${
+                            v.isAboveAverage
+                              ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40"
+                              : v.shortTag.includes("Drag")
+                              ? "bg-rose-950/60 text-rose-300 border-rose-500/40"
+                              : "bg-slate-900 text-amber-300 border-slate-700"
+                          }`}
+                        >
+                          {v.vargaId}: {v.vargaBavPoints}/{v.exactMathAvg.toFixed(1)} ({v.shortTag})
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Level 2: Antardasha */}
@@ -621,6 +648,26 @@ export default function DashaView() {
                       <span className="px-1.5 py-0.5 rounded bg-slate-900 text-purple-300 border border-slate-700">
                         {activeDashaBav.ad.pillarsPassed}/3 Pillars
                       </span>
+                    </div>
+                  )}
+                  {activeDashaBav?.adVarga && (
+                    <div className="pt-1 flex flex-wrap items-center gap-1 text-[9px] font-mono">
+                      <span className="text-slate-400 font-sans font-bold">Goel Varga:</span>
+                      {[activeDashaBav.adVarga.d9, activeDashaBav.adVarga.d10].map((v) => (
+                        <span
+                          key={v.vargaId}
+                          title={`${v.vargaId} (${v.vargaSignName}): ${v.evaluatedViaDispositor ? `via ${v.bavPlanetUsed} ` : ""}BAV ${v.vargaBavPoints} vs ${v.exactMathAvg.toFixed(2)} avg (${v.bavTier})`}
+                          className={`px-1.5 py-0.5 rounded border font-bold ${
+                            v.isAboveAverage
+                              ? "bg-emerald-950/60 text-emerald-300 border-emerald-500/40"
+                              : v.shortTag.includes("Drag")
+                              ? "bg-rose-950/60 text-rose-300 border-rose-500/40"
+                              : "bg-slate-900 text-amber-300 border-slate-700"
+                          }`}
+                        >
+                          {v.vargaId}: {v.vargaBavPoints}/{v.exactMathAvg.toFixed(1)} ({v.shortTag})
+                        </span>
+                      ))}
                     </div>
                   )}
                 </div>

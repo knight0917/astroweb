@@ -13,11 +13,18 @@ import {
   evaluateRotatedBavDasha,
   RotatedBavDashaReport,
 } from "../engine/ashtakavargaSecrets";
+import {
+  generateVargaAshtakavargaReport,
+  ALL_VARGA_IDS,
+  SingleVargaAshtakavargaReport,
+} from "../engine/vargaAshtakavarga";
+import { evaluateAshtakavargaLifeStages } from "../engine/ashtakavargaLifeStages";
+import { VargaId } from "../engine/shodashavarga";
 import { calculateVedicEphemeris } from "../engine/ephemeris";
 import { RASHIS } from "../engine/constants";
 
-type HubTab = "matrix" | "diagnostics" | "timing" | "directions";
-type DiagSubTab = "dadwal" | "khandas" | "prastara";
+type HubTab = "matrix" | "diagnostics" | "timing" | "vargas" | "directions";
+type DiagSubTab = "dadwal" | "khandas" | "prastara" | "threeStages";
 
 const HOUSE_SHORT_NAMES = [
   "Tanu (Self)",
@@ -48,6 +55,9 @@ export default function AshtakavargaView() {
   const [prastaraOrder, setPrastaraOrder] = useState<"kakshya" | "classical">("kakshya");
   const [show337Info, setShow337Info] = useState(false);
   const [showAllDashaMatrix, setShowAllDashaMatrix] = useState(false);
+  const [selectedGoelVarga, setSelectedGoelVarga] = useState<VargaId>("D9");
+  const [goelAll16Layout, setGoelAll16Layout] = useState<"cards" | "table">("cards");
+  const [showStageBenchmarks, setShowStageBenchmarks] = useState(false);
   const [liveNow] = useState<Date>(() => new Date());
   const [marriageDateTimeStr, setMarriageDateTimeStr] = useState<string>(() =>
     formatLocalDateTimeInput(new Date())
@@ -77,6 +87,24 @@ export default function AshtakavargaView() {
       predictiveReport.av
     );
   }, [ephemeris, predictiveReport, transitEphemeris, currentDate, liveNow]);
+
+  const vargaAvReport = useMemo(() => {
+    if (!ephemeris || !predictiveReport) return null;
+    return generateVargaAshtakavargaReport(ephemeris, predictiveReport.av);
+  }, [ephemeris, predictiveReport]);
+
+  const lifeStagesReport = useMemo(() => {
+    if (!ephemeris || !predictiveReport) return null;
+    const birthMs = currentDate ? new Date(currentDate).getTime() : NaN;
+    const ageYrs = !Number.isNaN(birthMs)
+      ? Math.max(0, Math.floor((liveNow.getTime() - birthMs) / (365.2425 * 24 * 3600 * 1000)))
+      : undefined;
+    return evaluateAshtakavargaLifeStages(
+      predictiveReport.av,
+      ephemeris.ascendant.rashi.index,
+      ageYrs
+    );
+  }, [ephemeris, predictiveReport, currentDate, liveNow]);
 
   const marriageKakshyaReport = useMemo(() => {
     if (!ephemeris || !predictiveReport || hubTab !== "timing") return null;
@@ -385,6 +413,7 @@ export default function AshtakavargaView() {
             badge: criticalZeroCount > 0 ? `${criticalZeroCount} Alert` : undefined,
           },
           { id: "timing" as const, icon: "⏳", label: "Dasha, Transit & Kakshya" },
+          { id: "vargas" as const, icon: "📊", label: "Divisional Vargas (V.P. Goel)" },
           { id: "directions" as const, icon: "🏡", label: "Directions & Plot Vastu" },
         ].map((tab) => {
           const isActive = hubTab === tab.id;
@@ -845,6 +874,7 @@ export default function AshtakavargaView() {
               { id: "dadwal" as const, icon: "⚖️", label: "Core BVB (Dadwal Diagnostics)" },
               { id: "khandas" as const, icon: "🏛️", label: "4 Khandas & 7 SAV Pairings (Kaushik)" },
               { id: "prastara" as const, icon: "✨", label: "Planetary Prastara Secrets (Sun/Moon/Mars/Jup/Mer)" },
+              { id: "threeStages" as const, icon: "⏳", label: "Three Stages & Ideal Houses (V.P. Goel)" },
             ].map((st) => {
               const active = diagSubTab === st.id;
               return (
@@ -1457,6 +1487,323 @@ export default function AshtakavargaView() {
               </div>
             </div>
           )}
+
+          {/* SUB-VIEW 2D: V.P. GOEL THREE STAGES OF LIFE & CLASSICAL IDEAL HOUSE BINDUS */}
+          {diagSubTab === "threeStages" && lifeStagesReport && (
+            <div className="flex flex-col gap-5">
+              {/* Top Arc Banner */}
+              <div className="glass-panel p-4 md:p-5 rounded-2xl border border-amber-500/35 bg-gradient-to-br from-slate-950 via-slate-900/90 to-amber-950/15 space-y-2.5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1 max-w-2xl">
+                    <h3 className="text-sm md:text-base font-extrabold text-amber-300 flex items-center gap-2">
+                      <span>⏳</span>
+                      <span>V.P. Goel Three Stages of Life — Lagna House-Based SAV Arc (337 Bindus)</span>
+                    </h3>
+                    <p className="text-xs font-semibold text-slate-100">{lifeStagesReport.lifeArcHeadline}</p>
+                    <p className="text-[11px] text-slate-300 leading-relaxed">{lifeStagesReport.conservationSummary}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2 shrink-0 text-right font-mono">
+                    <div className="px-3 py-1.5 rounded-xl bg-slate-950/90 border border-slate-800">
+                      <span className="text-[9.5px] font-sans uppercase text-slate-400 block">Flat Stage Avg</span>
+                      <span className="text-base font-black text-amber-300">{lifeStagesReport.flatStageAverage} pts</span>
+                    </div>
+                    <div className="px-3 py-1.5 rounded-xl bg-emerald-950/50 border border-emerald-500/40">
+                      <span className="text-[9.5px] font-sans uppercase text-emerald-400 block">Peak Stage</span>
+                      <span className="text-base font-black text-emerald-200">
+                        S{lifeStagesReport.peakStage.stageNumber} ({lifeStagesReport.peakStage.score})
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[10.5px] text-amber-200/90 bg-amber-950/30 border border-amber-500/35 px-3 py-1.5 rounded-lg">
+                  ℹ️ {lifeStagesReport.brahmaVakyaDisclaimer}
+                </p>
+              </div>
+
+              {/* 3 Life-Stage Cards */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                {lifeStagesReport.stages.map((st) => {
+                  const borderCls =
+                    st.tone === "emerald"
+                      ? "border-emerald-500/45 bg-emerald-950/15"
+                      : st.tone === "sky"
+                      ? "border-sky-500/40 bg-sky-950/15"
+                      : st.tone === "amber"
+                      ? "border-amber-500/45 bg-amber-950/15"
+                      : "border-rose-500/45 bg-rose-950/15";
+                  const badgeCls =
+                    st.tone === "emerald"
+                      ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/45"
+                      : st.tone === "sky"
+                      ? "bg-sky-500/20 text-sky-300 border-sky-500/45"
+                      : st.tone === "amber"
+                      ? "bg-amber-500/20 text-amber-300 border-amber-500/45"
+                      : "bg-rose-500/20 text-rose-300 border-rose-500/45";
+                  const barWidth = Math.min(100, Math.round((st.score / 145) * 100));
+
+                  return (
+                    <div
+                      key={st.id}
+                      className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 ${borderCls} ${
+                        st.isCurrentStage ? "ring-2 ring-amber-400/75 shadow-xl" : ""
+                      }`}
+                    >
+                      <div className="space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-extrabold text-slate-100">{st.name}</span>
+                              {st.isCurrentStage && (
+                                <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-amber-500 text-slate-950">
+                                  ★ CURRENT STAGE
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10.5px] text-slate-400">
+                              {st.ageRange} • Houses {st.houses.join(" + ")}
+                            </span>
+                          </div>
+                          <div className="text-right font-mono shrink-0">
+                            <span className="text-2xl font-black text-slate-100 leading-none">{st.score}</span>
+                            <span className="text-[9.5px] text-slate-400 block">pts</span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                            <span>
+                              Classical {st.stageNumber === 3 ? "Ideal" : "Floor"}: <strong className="text-slate-200">{st.classicalBenchmark}</strong>{" "}
+                              ({st.deltaFromClassical >= 0 ? `+${st.deltaFromClassical}` : st.deltaFromClassical})
+                            </span>
+                            <span>
+                              vs Avg 112.3:{" "}
+                              <strong className={st.deltaFromFlatAvg >= 0 ? "text-emerald-300" : "text-rose-300"}>
+                                {st.deltaFromFlatAvg >= 0 ? `+${st.deltaFromFlatAvg}` : st.deltaFromFlatAvg}
+                              </strong>
+                            </span>
+                          </div>
+                          <div className="w-full h-2 rounded-full bg-slate-900 overflow-hidden border border-slate-800">
+                            <div
+                              className={`h-full rounded-full ${
+                                st.tone === "emerald"
+                                  ? "bg-emerald-400"
+                                  : st.tone === "sky"
+                                  ? "bg-sky-400"
+                                  : st.tone === "amber"
+                                  ? "bg-amber-400"
+                                  : "bg-rose-400"
+                              }`}
+                              style={{ width: `${barWidth}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${badgeCls}`}>
+                            {st.tier}
+                          </span>
+                          {st.houseBreakdown.map((hb) => (
+                            <span
+                              key={hb.house}
+                              className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950/80 border border-slate-800 text-slate-300"
+                              title={`House ${hb.house}: ${hb.bindus} actual vs ${hb.ideal} classical ideal`}
+                            >
+                              H{hb.house}:{hb.bindus}
+                            </span>
+                          ))}
+                        </div>
+
+                        <p className="text-[11px] text-slate-200 leading-snug">{st.interpretation}</p>
+                      </div>
+
+                      {/* Inline If More vs If Less for this Stage */}
+                      <div className="space-y-1.5 pt-2 border-t border-slate-800/80 text-[10px] leading-snug">
+                        <div
+                          className={`p-2 rounded-lg border ${
+                            st.activeDirection === "more"
+                              ? "bg-emerald-950/40 border-emerald-500/50 text-emerald-100"
+                              : "bg-slate-950/60 border-slate-800 text-slate-300"
+                          }`}
+                        >
+                          <strong className="text-emerald-300">
+                            📈 If More{st.activeDirection === "more" ? " (✓ Your Chart)" : ""}:
+                          </strong>{" "}
+                          {st.ifMore}
+                        </div>
+                        <div
+                          className={`p-2 rounded-lg border ${
+                            st.activeDirection === "less"
+                              ? "bg-rose-950/40 border-rose-500/50 text-rose-100"
+                              : "bg-slate-950/60 border-slate-800 text-slate-300"
+                          }`}
+                        >
+                          <strong className="text-rose-300">
+                            📉 If Less{st.activeDirection === "less" ? " (✓ Your Chart)" : ""}:
+                          </strong>{" "}
+                          {st.ifLess}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Ashtakavarga vs Shadbala & Terminology Strip */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+                <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1">
+                  <div className="font-bold text-cyan-300">⚖️ Ashtakavarga vs. Shadbala (Core Distinction)</div>
+                  <p className="text-slate-300 leading-relaxed">{lifeStagesReport.shadbalaVsAshtakavargaNote}</p>
+                </div>
+                <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1">
+                  <div className="font-bold text-amber-300">🔤 North (Bindus) vs. South (Rekhas) &amp; Trik Rule</div>
+                  <p className="text-slate-300 leading-relaxed">
+                    {lifeStagesReport.terminologyNote} In Kendra, Trikona, 6th &amp; 11th houses, scoring above the classical ideal amplifies results; in Trik houses (8th &amp; 12th), excess points bring complications/outflows unless channeled wisely.
+                  </p>
+                </div>
+              </div>
+
+              {/* 12 Houses vs Classical Ideal SAV Points Table */}
+              <div className="glass-panel p-4 md:p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+                  <div>
+                    <h4 className="text-sm font-extrabold text-slate-100">
+                      🏛️ Classical Ideal SAV Points per House (25, 22, 29, 24, 25, 34, 19, 24, 29, 36, 54, 16 = 337)
+                    </h4>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Strong Positive Houses: <strong className="text-emerald-300">{lifeStagesReport.highPositiveHouses.map((n) => `H${n}`).join(", ") || "None"}</strong> • Trik Watch (H8/H12 High):{" "}
+                      <strong className="text-amber-300">{lifeStagesReport.trikWatchHouses.map((n) => `H${n}`).join(", ") || "Balanced"}</strong>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowStageBenchmarks((v) => !v)}
+                    className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-slate-900 border border-amber-500/40 text-amber-300 hover:bg-amber-950/30 cursor-pointer"
+                  >
+                    {showStageBenchmarks ? "Hide Lecture Benchmarks & Sign Ref ▲" : "View 5 Benchmarks & Sign Ref ▼"}
+                  </button>
+                </div>
+
+                {showStageBenchmarks && (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-900/75 border border-slate-800 text-[11px]">
+                    <div className="space-y-2">
+                      <div className="font-bold text-amber-300">📜 V.P. Goel&apos;s 5 Worked Benchmarks (Stage 1 / Stage 2 / Stage 3)</div>
+                      <div className="space-y-1.5">
+                        {lifeStagesReport.benchmarks.map((bm) => (
+                          <div key={bm.name} className="p-2 rounded-lg bg-slate-950/80 border border-slate-800">
+                            <div className="flex items-center justify-between gap-2 font-bold text-slate-100">
+                              <span>{bm.name}</span>
+                              <span className="font-mono text-amber-300">
+                                {bm.stage1} / {bm.stage2} / {bm.stage3}
+                              </span>
+                            </div>
+                            <p className="text-[10px] text-slate-400 mt-0.5">{bm.summary}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="font-bold text-cyan-300">🧭 Classical Sign-Based 4-Sign Blocks (Reference Only)</div>
+                      <p className="text-[10.5px] text-slate-400">{lifeStagesReport.signBasedReference.note}</p>
+                      <div className="space-y-1.5">
+                        {lifeStagesReport.signBasedReference.blocks.map((blk) => (
+                          <div
+                            key={blk.stageName}
+                            className="p-2.5 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-2"
+                          >
+                            <div>
+                              <div className="font-bold text-slate-200">{blk.stageName}</div>
+                              <div className="text-[10px] text-slate-400">{blk.signsLabel}</div>
+                            </div>
+                            <span className="text-sm font-mono font-black text-cyan-300">{blk.score} pts</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-800 bg-slate-900/75 text-[10.5px] uppercase text-slate-400">
+                        <th className="p-2.5">House &amp; Sign</th>
+                        <th className="p-2.5 text-center font-mono">Actual SAV</th>
+                        <th className="p-2.5 text-center font-mono">Classical Ideal</th>
+                        <th className="p-2.5 text-center">Status / Rule</th>
+                        <th className="p-2.5">What Happens (If More vs. If Less)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {lifeStagesReport.houseIdeals.map((hi) => {
+                        const statusCls =
+                          hi.status === "Strong Positive"
+                            ? "bg-emerald-950/70 text-emerald-300 border-emerald-500/45"
+                            : hi.status === "Near Ideal / Solid"
+                            ? "bg-sky-950/70 text-sky-300 border-sky-500/45"
+                            : hi.status === "Trik High (Watch)"
+                            ? "bg-amber-950/70 text-amber-300 border-amber-500/45"
+                            : hi.status === "Trik Balanced"
+                            ? "bg-emerald-950/50 text-emerald-300 border-emerald-500/35"
+                            : "bg-rose-950/60 text-rose-300 border-rose-500/40";
+                        return (
+                          <tr key={hi.house} className="hover:bg-slate-900/50">
+                            <td className="p-2.5 align-top whitespace-nowrap">
+                              <div className="font-bold text-slate-100">{hi.title}</div>
+                              {hi.signName && <div className="text-[10px] text-slate-400 font-mono">{hi.signName}</div>}
+                            </td>
+                            <td className="p-2.5 text-center font-mono font-black text-slate-100 align-top">
+                              {hi.actualBindus}
+                            </td>
+                            <td className="p-2.5 text-center font-mono text-slate-300 align-top whitespace-nowrap">
+                              {hi.idealBindus}{" "}
+                              <span
+                                className={`text-[10px] ${
+                                  hi.delta > 0
+                                    ? hi.polarity === "trik_caution"
+                                      ? "text-amber-300"
+                                      : "text-emerald-400"
+                                    : hi.delta < 0
+                                    ? hi.polarity === "trik_caution"
+                                      ? "text-emerald-400"
+                                      : "text-rose-400"
+                                    : "text-slate-400"
+                                }`}
+                              >
+                                ({hi.delta > 0 ? `+${hi.delta}` : hi.delta})
+                              </span>
+                            </td>
+                            <td className="p-2.5 text-center align-top whitespace-nowrap">
+                              <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${statusCls}`}>
+                                {hi.status}
+                              </span>
+                              <div className="text-[9.5px] text-slate-400 mt-0.5">
+                                {hi.polarity === "trik_caution" ? "Trik House (Low Ideal)" : "Higher = Stronger"}
+                              </div>
+                            </td>
+                            <td className="p-2.5 text-[10.5px] space-y-1 max-w-md align-top leading-snug">
+                              <div className={hi.activeDirection === "more" ? "text-emerald-100 font-medium" : "text-slate-400"}>
+                                <strong className={hi.polarity === "trik_caution" ? "text-amber-300" : "text-emerald-300"}>
+                                  📈 More{hi.activeDirection === "more" ? " (✓)" : ""}:
+                                </strong>{" "}
+                                {hi.ifMore}
+                              </div>
+                              <div className={hi.activeDirection === "less" ? "text-rose-100 font-medium" : "text-slate-400"}>
+                                <strong className={hi.polarity === "trik_caution" ? "text-emerald-300" : "text-rose-300"}>
+                                  📉 Less{hi.activeDirection === "less" ? " (✓)" : ""}:
+                                </strong>{" "}
+                                {hi.ifLess}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -2018,6 +2365,750 @@ export default function AshtakavargaView() {
           </div>
         </div>
       )}
+
+      {/* ================================================================ */}
+      {/* TAB 4: DIVISIONAL VARGAS (V.P. GOEL — BVB PERSONAL D1 BASELINE)  */}
+      {/* ================================================================ */}
+      {hubTab === "vargas" && vargaAvReport && (() => {
+        const activeVargaRep: SingleVargaAshtakavargaReport =
+          vargaAvReport.allVargas[selectedGoelVarga] || vargaAvReport.priorityVargas.D9;
+        const activeMdName = activeDashas.mahadasha?.dashaPlanet;
+        const activeAdName = activeDashas.antardasha?.dashaPlanet;
+
+        const deltaColor = (d: number) =>
+          d > 0
+            ? "text-emerald-300 bg-emerald-950/60 border-emerald-500/40"
+            : d < 0
+            ? "text-rose-300 bg-rose-950/60 border-rose-500/40"
+            : "text-amber-300 bg-amber-950/60 border-amber-500/40";
+        const fmtDelta = (d: number) => (d > 0 ? `+${d}` : `${d}`);
+
+        const bavTierBadge = (tier: string) => {
+          if (tier === "Peak Helper") return "bg-emerald-500/20 text-emerald-300 border-emerald-500/50";
+          if (tier === "Above Average Helper") return "bg-sky-500/20 text-sky-300 border-sky-500/45";
+          if (tier === "At / Near Average") return "bg-amber-500/15 text-amber-300 border-amber-500/40";
+          if (tier === "Bindu-Shunya (0)") return "bg-rose-600/30 text-rose-200 border-rose-500 ring-1 ring-rose-500/40";
+          return "bg-rose-950/60 text-rose-300 border-rose-500/40";
+        };
+
+        return (
+          <div className="flex flex-col gap-5">
+            {/* 1. Personal D1 Baseline Hero Banner */}
+            <div className="glass-panel p-4 md:p-5 rounded-2xl border border-amber-500/35 bg-gradient-to-br from-slate-950 via-slate-900/90 to-amber-950/20 space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="space-y-1 max-w-2xl">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-lg">📊</span>
+                    <h3 className="text-sm md:text-base font-extrabold text-amber-300">
+                      V.P. Goel Personal D1 Baseline — Ashtakavarga Projection on Divisional Charts
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Fixed textbook cutoffs fail because every chart starts from a unique birth baseline. We sum the 7 classical planets&apos; D1 SAV &amp; Own-BAV scores first, then project those exact D1 bindus onto any Divisional Chart (D9, D10, D60, etc.) to see whether life rises or drags relative to <strong className="text-amber-200">your D1 starting line</strong>.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2.5 shrink-0">
+                  <div className="px-3.5 py-2 rounded-xl bg-amber-950/50 border border-amber-500/45 text-right">
+                    <span className="text-[10px] uppercase font-bold text-amber-400 tracking-wider block">
+                      D1 SAV Baseline (7 Planets)
+                    </span>
+                    <span className="text-xl font-black text-amber-200 font-mono">
+                      {vargaAvReport.d1BaselineSav} <span className="text-xs font-normal text-slate-400">pts</span>
+                    </span>
+                  </div>
+                  <div className="px-3.5 py-2 rounded-xl bg-cyan-950/50 border border-cyan-500/45 text-right">
+                    <span className="text-[10px] uppercase font-bold text-cyan-400 tracking-wider block">
+                      D1 BAV Baseline (7 Planets)
+                    </span>
+                    <span className="text-xl font-black text-cyan-200 font-mono">
+                      {vargaAvReport.d1BaselineBav} <span className="text-xs font-normal text-slate-400">pts</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80 text-[10.5px]">
+                <span className="text-slate-400 font-bold mr-1">D1 Breakdown ({vargaAvReport.d1LagnaSignName} Lagna):</span>
+                {vargaAvReport.d1Planets.map((p) => (
+                  <span
+                    key={p.planet}
+                    className="px-2 py-0.5 rounded-lg bg-slate-950/80 border border-slate-800 font-mono text-slate-300"
+                    title={`${p.planet} in ${p.d1SignName} (H${p.d1HouseFromD1Lagna}): SAV ${p.d1SavPoints}, Own BAV ${p.d1BavPoints}`}
+                  >
+                    <strong className="text-slate-100">{p.planet.slice(0, 2)}</strong> {p.d1SignName.slice(0, 3)}{" "}
+                    <span className="text-amber-300">{p.d1SavPoints}</span>/
+                    <span className="text-cyan-300">{p.d1BavPoints}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {/* 2. Priority Executive Trio: D9 Prarabdha | D10 Career | D60 Supreme Karma */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              {(["D9", "D10", "D60"] as const).map((pId) => {
+                const rep = vargaAvReport.priorityVargas[pId];
+                const isSelected = selectedGoelVarga === pId;
+                const accent =
+                  pId === "D9"
+                    ? "border-emerald-500/45 bg-emerald-950/15"
+                    : pId === "D10"
+                    ? "border-amber-500/45 bg-amber-950/15"
+                    : "border-purple-500/45 bg-purple-950/15";
+                const titleColor =
+                  pId === "D9" ? "text-emerald-300" : pId === "D10" ? "text-amber-300" : "text-purple-300";
+                const icon = pId === "D9" ? "🌸" : pId === "D10" ? "💼" : "🌌";
+
+                return (
+                  <button
+                    key={pId}
+                    type="button"
+                    onClick={() => setSelectedGoelVarga(pId)}
+                    className={`text-left p-4 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between gap-3 ${accent} ${
+                      isSelected ? "ring-2 ring-amber-400/70 shadow-xl" : "hover:border-slate-500"
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={`text-xs font-black uppercase tracking-wider flex items-center gap-1.5 ${titleColor}`}>
+                          <span>{icon}</span>
+                          <span>
+                            {rep.vargaId} — {rep.vargaName}
+                          </span>
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-400">
+                          {pId === "D9" ? "Primary Check" : pId === "D10" ? "Profession" : "Time-Sensitive"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400">{rep.domainLabel}</p>
+
+                      {/* SAV & BAV Score Pills */}
+                      <div className="grid grid-cols-2 gap-2 font-mono">
+                        <div className="p-2 rounded-xl bg-slate-950/80 border border-slate-800">
+                          <span className="text-[9.5px] text-slate-400 uppercase font-sans block">Method 1: SAV</span>
+                          <div className="flex items-baseline justify-between gap-1 mt-0.5">
+                            <span className="text-base font-black text-slate-100">{rep.vargaSavTotal}</span>
+                            <span className={`text-[10px] px-1.5 py-0.5 rounded border font-bold ${deltaColor(rep.savDelta)}`}>
+                              {fmtDelta(rep.savDelta)} vs D1
+                            </span>
+                          </div>
+                          <span className="text-[9.5px] text-slate-400 font-sans block mt-0.5">{rep.savTier}</span>
+                        </div>
+
+                        <div className="p-2 rounded-xl bg-slate-950/80 border border-slate-800">
+                          <span className="text-[9.5px] text-slate-400 uppercase font-sans block">Method 2: BAV</span>
+                          <div className="flex items-baseline justify-between gap-1 mt-0.5">
+                            <span className="text-base font-black text-slate-100">{rep.vargaBavTotal}</span>
+                            <span className={`text-[10px] px-1.5 py-0.5 rounded border font-bold ${deltaColor(rep.bavDelta)}`}>
+                              {fmtDelta(rep.bavDelta)} vs D1
+                            </span>
+                          </div>
+                          <span className="text-[9.5px] text-slate-400 font-sans block mt-0.5">{rep.bavTier}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 pt-2 border-t border-slate-800/80 text-[10.5px]">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-slate-400 font-bold">Dasha Helpers (&gt;Avg):</span>
+                        {rep.dashaHelpers.length > 0 ? (
+                          rep.dashaHelpers.map((h) => (
+                            <span
+                              key={h}
+                              className="px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-500/40 font-mono text-[10px] font-bold"
+                            >
+                              {h}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-slate-500">None above avg</span>
+                        )}
+                      </div>
+
+                      {pId === "D9" && (
+                        <p className="text-[10px] text-emerald-200/90 leading-snug">
+                          <strong>Prarabdha Rule:</strong> Measures overall life rise above D1 — not a marriage-denial check.
+                        </p>
+                      )}
+                      {pId === "D10" && rep.careerDirection && (
+                        <p className="text-[10px] text-amber-200/90 leading-snug line-clamp-2">
+                          {rep.careerDirection.summary}
+                        </p>
+                      )}
+                      {pId === "D60" && rep.birthTimeGuard && (
+                        <p
+                          className={`text-[10px] leading-snug px-2 py-1 rounded border ${
+                            rep.birthTimeGuard.boundaryVulnerabilityIndex === "CRITICAL_SENSITIVE"
+                              ? "bg-rose-950/50 border-rose-500/50 text-rose-200"
+                              : "bg-purple-950/40 border-purple-500/40 text-purple-200"
+                          }`}
+                        >
+                          ⏱️ <strong>{rep.birthTimeGuard.boundaryVulnerabilityIndex}:</strong> ~{rep.birthTimeGuard.timeSpanMinutesTotal}m/sign — verify exact birth time.
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 3. Interactive Varga Deep-Dive Selector + 3-Method Scorecard */}
+            <div className="glass-panel p-4 md:p-5 rounded-2xl border border-slate-800 bg-slate-950/90 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+                <div>
+                  <h4 className="text-sm font-extrabold text-slate-100 flex items-center gap-2">
+                    <span>🔍</span>
+                    <span>
+                      {activeVargaRep.vargaId} ({activeVargaRep.vargaName}) — Complete 3-Method Breakdown
+                    </span>
+                  </h4>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {activeVargaRep.domainLabel} • Varga Lagna:{" "}
+                    <strong className="text-emerald-300">{activeVargaRep.vargaLagnaSignName}</strong> (D1-Aligned Fixed Zodiac Reference:{" "}
+                    <strong className="text-amber-300">{activeVargaRep.d1LagnaSignName}</strong> in H1)
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {ALL_VARGA_IDS.map((vId) => {
+                    const vr = vargaAvReport.allVargas[vId];
+                    const dotColor =
+                      vId === "D1"
+                        ? "bg-amber-400"
+                        : vr.savDelta > 0
+                        ? "bg-emerald-400"
+                        : vr.savDelta < 0
+                        ? "bg-rose-400"
+                        : "bg-slate-400";
+                    return (
+                      <button
+                        key={vId}
+                        type="button"
+                        onClick={() => setSelectedGoelVarga(vId)}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-mono font-bold transition-all cursor-pointer border flex items-center gap-1 ${
+                          selectedGoelVarga === vId
+                            ? "bg-amber-500 text-slate-950 border-amber-300 shadow"
+                            : "bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-600"
+                        }`}
+                        title={`${vId} (${vr.vargaName}): SAV ${vr.vargaSavTotal} (${fmtDelta(vr.savDelta)}), BAV ${vr.vargaBavTotal} (${fmtDelta(vr.bavDelta)})`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${selectedGoelVarga === vId ? "bg-slate-950" : dotColor}`} />
+                        <span>{vId}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Synthesized Verdict + What Happens If More vs If Less */}
+              <div className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 space-y-3 text-xs text-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="leading-relaxed flex-1">{activeVargaRep.combinedVerdict}</p>
+                  <span
+                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border shrink-0 ${
+                      activeVargaRep.outcomeGuide.activeDirection === "more"
+                        ? "bg-emerald-950/70 text-emerald-300 border-emerald-500/45"
+                        : activeVargaRep.outcomeGuide.activeDirection === "less"
+                        ? "bg-rose-950/70 text-rose-300 border-rose-500/45"
+                        : "bg-amber-950/70 text-amber-300 border-amber-500/45"
+                    }`}
+                  >
+                    {activeVargaRep.outcomeGuide.activeDirectionLabel}
+                  </span>
+                </div>
+
+                {/* Always-visible What Happens If More vs If Less for Selected Varga */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+                  <div
+                    className={`p-3 rounded-xl border space-y-1 ${
+                      activeVargaRep.outcomeGuide.activeDirection === "more"
+                        ? "bg-emerald-950/35 border-emerald-400/70 ring-1 ring-emerald-500/35"
+                        : "bg-emerald-950/15 border-emerald-500/30"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-emerald-300">
+                        📈 What Happens If More ({activeVargaRep.vargaId === "D1" ? "Higher Baseline" : `> D1 Baseline ${activeVargaRep.d1BaselineSav}`})
+                      </span>
+                      {activeVargaRep.outcomeGuide.activeDirection === "more" && (
+                        <span className="text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500 text-slate-950">
+                          ✓ YOUR CHART
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-slate-200 leading-snug">{activeVargaRep.outcomeGuide.ifMore}</p>
+                  </div>
+
+                  <div
+                    className={`p-3 rounded-xl border space-y-1 ${
+                      activeVargaRep.outcomeGuide.activeDirection === "less"
+                        ? "bg-rose-950/35 border-rose-400/70 ring-1 ring-rose-500/35"
+                        : "bg-rose-950/15 border-rose-500/30"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-rose-300">
+                        📉 What Happens If Less ({activeVargaRep.vargaId === "D1" ? "Leaner Baseline" : `< D1 Baseline ${activeVargaRep.d1BaselineSav}`})
+                      </span>
+                      {activeVargaRep.outcomeGuide.activeDirection === "less" && (
+                        <span className="text-[9.5px] font-extrabold px-2 py-0.5 rounded-full bg-rose-500 text-white">
+                          ✓ YOUR CHART
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-slate-200 leading-snug">{activeVargaRep.outcomeGuide.ifLess}</p>
+                  </div>
+                </div>
+
+                {activeVargaRep.prarabdhaNote && (
+                  <p className="text-[11px] text-emerald-300 bg-emerald-950/30 border border-emerald-500/35 px-3 py-2 rounded-lg">
+                    🌸 {activeVargaRep.prarabdhaNote}
+                  </p>
+                )}
+                {activeVargaRep.birthTimeGuard && (
+                  <p
+                    className={`text-[11px] px-3 py-2 rounded-lg border ${
+                      activeVargaRep.birthTimeGuard.boundaryVulnerabilityIndex === "CRITICAL_SENSITIVE"
+                        ? "text-rose-200 bg-rose-950/35 border-rose-500/45"
+                        : "text-cyan-200 bg-cyan-950/25 border-cyan-500/35"
+                    }`}
+                  >
+                    ⏱️ <strong>Birth-Time Stability ({activeVargaRep.birthTimeGuard.boundaryVulnerabilityIndex}):</strong>{" "}
+                    {activeVargaRep.birthTimeGuard.reliabilityNote}
+                  </p>
+                )}
+                {activeVargaRep.horaCaveat && (
+                  <p className="text-[11px] text-amber-200 bg-amber-950/35 border border-amber-500/40 px-3 py-2 rounded-lg">
+                    ℹ️ {activeVargaRep.horaCaveat}
+                  </p>
+                )}
+              </div>
+
+              {/* D10 Career Direction Cards */}
+              {activeVargaRep.careerDirection && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+                  <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/35 space-y-1.5">
+                    <div className="font-bold text-emerald-300">💼 Strong D10 Career Drivers (Above BAV Avg)</div>
+                    {activeVargaRep.careerDirection.strongDrivers.length > 0 ? (
+                      <ul className="space-y-1 text-slate-300">
+                        {activeVargaRep.careerDirection.strongDrivers.map((d) => (
+                          <li key={d.planet}>
+                            <strong className="text-emerald-200">
+                              {d.planet} ({d.bav} pts vs {d.avg.toFixed(2)} avg):
+                            </strong>{" "}
+                            {d.domains}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-slate-400">No planet exceeds its mathematical BAV average in D10.</p>
+                    )}
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-rose-950/20 border border-rose-500/35 space-y-1.5">
+                    <div className="font-bold text-rose-300">⚠️ D10 Friction / Delay Planets (Below Avg)</div>
+                    {activeVargaRep.careerDirection.cautionPlanets.length > 0 ? (
+                      <ul className="space-y-1 text-slate-300">
+                        {activeVargaRep.careerDirection.cautionPlanets.map((c) => (
+                          <li key={c.planet}>
+                            <strong className="text-rose-200">
+                              {c.planet} ({c.bav} pts vs {c.avg.toFixed(2)} avg):
+                            </strong>{" "}
+                            {c.caution}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-slate-400">No classical planet falls below average in D10 — smooth career base.</p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Method 3: 7-Planet BAV Average Dasha Filter Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-800 bg-slate-900/80 text-[10.5px] uppercase text-slate-400">
+                      <th className="p-2.5">Planet</th>
+                      <th className="p-2.5">D1 Sign (SAV / BAV)</th>
+                      <th className="p-2.5">{activeVargaRep.vargaId} Sign (D1-Aligned H#)</th>
+                      <th className="p-2.5 text-center font-mono">Varga SAV</th>
+                      <th className="p-2.5 text-center font-mono">Varga BAV</th>
+                      <th className="p-2.5 text-center font-mono">Math Avg (Helper ≥)</th>
+                      <th className="p-2.5">Method 3 Dasha Filter Role</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {activeVargaRep.planets.map((p) => {
+                      const isMd = activeMdName === p.planet;
+                      const isAd = activeAdName === p.planet;
+                      return (
+                        <tr
+                          key={p.planet}
+                          className={`hover:bg-slate-900/60 ${
+                            isMd ? "bg-amber-950/20" : isAd ? "bg-cyan-950/15" : ""
+                          }`}
+                        >
+                          <td className="p-2.5 font-bold text-slate-100 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              <span>{p.planet}</span>
+                              {p.isVargottama && (
+                                <span
+                                  className="text-[9px] px-1.5 py-0.2 rounded bg-cyan-950/80 text-cyan-300 border border-cyan-500/40 font-mono"
+                                  title="Same sign in D1 and this Varga"
+                                >
+                                  ★ Vargottama
+                                </span>
+                              )}
+                              {isMd && (
+                                <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500 text-slate-950 font-black">
+                                  MD
+                                </span>
+                              )}
+                              {isAd && (
+                                <span className="text-[9px] px-1.5 py-0.2 rounded bg-cyan-500 text-slate-950 font-black">
+                                  AD
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="p-2.5 font-mono text-slate-400 whitespace-nowrap">
+                            {p.d1SignName} (H{p.d1HouseFromD1Lagna}) •{" "}
+                            <span className="text-slate-300">{p.d1SavPoints}</span> /{" "}
+                            <span className="text-slate-300">{p.d1BavPoints}</span>
+                          </td>
+                          <td className="p-2.5 font-mono text-slate-200 whitespace-nowrap">
+                            {p.vargaSignName}{" "}
+                            <span className="text-[10px] text-amber-300/90">(D1-H{p.vargaHouseFromD1Lagna})</span>
+                          </td>
+                          <td className="p-2.5 text-center font-mono whitespace-nowrap">
+                            <span className="font-bold text-slate-100">{p.vargaSavPoints}</span>{" "}
+                            <span
+                              className={`text-[10px] ${
+                                p.savDelta > 0
+                                  ? "text-emerald-400"
+                                  : p.savDelta < 0
+                                  ? "text-rose-400"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              ({fmtDelta(p.savDelta)})
+                            </span>
+                          </td>
+                          <td className="p-2.5 text-center font-mono whitespace-nowrap">
+                            <span
+                              className={`font-black text-sm ${
+                                p.isAboveAverage
+                                  ? "text-emerald-300"
+                                  : p.vargaBavPoints === 0
+                                  ? "text-rose-300"
+                                  : "text-slate-200"
+                              }`}
+                            >
+                              {p.vargaBavPoints}
+                            </span>{" "}
+                            <span
+                              className={`text-[10px] ${
+                                p.bavDelta > 0
+                                  ? "text-emerald-400"
+                                  : p.bavDelta < 0
+                                  ? "text-rose-400"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              ({fmtDelta(p.bavDelta)})
+                            </span>
+                          </td>
+                          <td className="p-2.5 text-center font-mono text-slate-300 whitespace-nowrap">
+                            {p.exactMathAvg.toFixed(2)}{" "}
+                            <span className="text-[10px] text-slate-400">(≥{p.helperMinBindus})</span>
+                          </td>
+                          <td className="p-2.5">
+                            <span
+                              className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full border ${bavTierBadge(
+                                p.bavTier
+                              )}`}
+                            >
+                              {p.bavTier}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    <tr className="bg-slate-900/95 border-t-2 border-amber-500/40 font-mono font-extrabold">
+                      <td className="p-2.5 text-amber-300" colSpan={3}>
+                        {activeVargaRep.vargaId} 7-Planet Totals vs. D1 Baseline ({activeVargaRep.d1BaselineSav} SAV / {activeVargaRep.d1BaselineBav} BAV)
+                      </td>
+                      <td className="p-2.5 text-center">
+                        <span className="text-amber-200">{activeVargaRep.vargaSavTotal}</span>{" "}
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded border ${deltaColor(activeVargaRep.savDelta)}`}>
+                          {fmtDelta(activeVargaRep.savDelta)}
+                        </span>
+                      </td>
+                      <td className="p-2.5 text-center">
+                        <span className="text-cyan-200">{activeVargaRep.vargaBavTotal}</span>{" "}
+                        <span className={`text-[10px] px-1.5 py-0.5 rounded border ${deltaColor(activeVargaRep.bavDelta)}`}>
+                          {fmtDelta(activeVargaRep.bavDelta)}
+                        </span>
+                      </td>
+                      <td className="p-2.5 text-center text-emerald-300">
+                        {activeVargaRep.helperCount} / 7 Helpers
+                      </td>
+                      <td className="p-2.5 font-sans text-[11px] text-slate-200">
+                        {activeVargaRep.savTier} • {activeVargaRep.bavTier}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* 4. Complete All 16 Shodashavarga Charts Dashboard (D1–D60 + What Happens If More vs Less) */}
+            <div className="glass-panel p-4 md:p-5 rounded-2xl border border-slate-800 bg-slate-950/85 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
+                <div>
+                  <h4 className="text-sm font-extrabold text-slate-100">
+                    📚 All 16 Shodashavarga Charts (D1–D60) — Personal Baseline Scores &amp; What Happens If More vs. Less
+                  </h4>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Strongest uplift:{" "}
+                    <strong className="text-emerald-300">
+                      {vargaAvReport.strongestUpliftVarga.vargaId} ({fmtDelta(vargaAvReport.strongestUpliftVarga.savDelta)} SAV,{" "}
+                      {fmtDelta(vargaAvReport.strongestUpliftVarga.bavDelta)} BAV)
+                    </strong>{" "}
+                    • Deepest dip:{" "}
+                    <strong className="text-rose-300">
+                      {vargaAvReport.lowestDipVarga.vargaId} ({fmtDelta(vargaAvReport.lowestDipVarga.savDelta)} SAV,{" "}
+                      {fmtDelta(vargaAvReport.lowestDipVarga.bavDelta)} BAV)
+                    </strong>
+                    . Click any chart to open its 7-planet breakdown above.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-mono text-slate-400 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800">
+                    D1 Baseline: {vargaAvReport.d1BaselineSav} SAV • {vargaAvReport.d1BaselineBav} BAV
+                  </span>
+                  <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setGoelAll16Layout("cards")}
+                      className={`px-2.5 py-1 rounded font-bold cursor-pointer ${
+                        goelAll16Layout === "cards"
+                          ? "bg-amber-500 text-slate-950"
+                          : "text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      16 Cards
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGoelAll16Layout("table")}
+                      className={`px-2.5 py-1 rounded font-bold cursor-pointer ${
+                        goelAll16Layout === "table"
+                          ? "bg-amber-500 text-slate-950"
+                          : "text-slate-400 hover:text-slate-200"
+                      }`}
+                    >
+                      16-Row Table
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {goelAll16Layout === "cards" ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+                  {vargaAvReport.allVargasList.map((rep) => {
+                    const isCardSel = selectedGoelVarga === rep.vargaId;
+                    const dir = rep.outcomeGuide.activeDirection;
+                    const cardBorder =
+                      rep.vargaId === "D1"
+                        ? "border-amber-500/45 bg-amber-950/15"
+                        : dir === "more"
+                        ? "border-emerald-500/40 bg-emerald-950/10"
+                        : dir === "less"
+                        ? "border-rose-500/40 bg-rose-950/10"
+                        : "border-slate-700 bg-slate-900/60";
+
+                    return (
+                      <div
+                        key={rep.vargaId}
+                        onClick={() => setSelectedGoelVarga(rep.vargaId)}
+                        className={`p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between gap-2.5 ${cardBorder} ${
+                          isCardSel ? "ring-2 ring-amber-400/75 shadow-lg" : "hover:border-slate-500"
+                        }`}
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2 border-b border-slate-800/80 pb-2">
+                            <div>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-xs font-mono font-black px-1.5 py-0.5 rounded bg-slate-950 text-amber-300 border border-slate-800">
+                                  {rep.vargaId}
+                                </span>
+                                <span className="text-xs font-extrabold text-slate-100">{rep.vargaName}</span>
+                              </div>
+                              <p className="text-[10.5px] text-slate-400 mt-0.5">{rep.domainLabel}</p>
+                            </div>
+                            <span
+                              className={`text-[9.5px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
+                                rep.vargaId === "D1"
+                                  ? "bg-amber-950/70 text-amber-300 border-amber-500/45"
+                                  : dir === "more"
+                                  ? "bg-emerald-950/70 text-emerald-300 border-emerald-500/45"
+                                  : dir === "less"
+                                  ? "bg-rose-950/70 text-rose-300 border-rose-500/45"
+                                  : "bg-slate-900 text-amber-300 border-slate-700"
+                              }`}
+                            >
+                              {rep.vargaId === "D1"
+                                ? "Baseline"
+                                : dir === "more"
+                                ? "▲ Higher"
+                                : dir === "less"
+                                ? "▼ Lower"
+                                : "● Parity"}
+                            </span>
+                          </div>
+
+                          {/* SAV & BAV Mini Scoreboard */}
+                          <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                            <div className="p-2 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-1">
+                              <span className="text-[9.5px] font-sans text-slate-400">SAV</span>
+                              <div className="flex items-center gap-1">
+                                <strong className="text-slate-100">{rep.vargaSavTotal}</strong>
+                                {rep.vargaId !== "D1" && (
+                                  <span className={`text-[9.5px] px-1 rounded border font-bold ${deltaColor(rep.savDelta)}`}>
+                                    {fmtDelta(rep.savDelta)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="p-2 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center justify-between gap-1">
+                              <span className="text-[9.5px] font-sans text-slate-400">BAV</span>
+                              <div className="flex items-center gap-1">
+                                <strong className="text-slate-100">{rep.vargaBavTotal}</strong>
+                                {rep.vargaId !== "D1" && (
+                                  <span className={`text-[9.5px] px-1 rounded border font-bold ${deltaColor(rep.bavDelta)}`}>
+                                    {fmtDelta(rep.bavDelta)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="text-[10px] text-slate-400">
+                            <strong className="text-emerald-300">Helpers (&gt;Avg):</strong>{" "}
+                            <span className="font-mono text-slate-200">
+                              {rep.dashaHelpers.length > 0 ? rep.dashaHelpers.join(", ") : "None"}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Inline What Happens If More vs What Happens If Less */}
+                        <div className="space-y-1.5 pt-2 border-t border-slate-800/80 text-[10px] leading-snug">
+                          <div
+                            className={`p-2 rounded-lg border ${
+                              dir === "more"
+                                ? "bg-emerald-950/40 border-emerald-500/50 text-emerald-100"
+                                : "bg-slate-950/60 border-slate-800/80 text-slate-300"
+                            }`}
+                          >
+                            <span className="font-bold text-emerald-300">
+                              📈 If More{dir === "more" ? " (✓ Yours)" : ""}:
+                            </span>{" "}
+                            {rep.outcomeGuide.ifMore}
+                          </div>
+                          <div
+                            className={`p-2 rounded-lg border ${
+                              dir === "less"
+                                ? "bg-rose-950/40 border-rose-500/50 text-rose-100"
+                                : "bg-slate-950/60 border-slate-800/80 text-slate-300"
+                            }`}
+                          >
+                            <span className="font-bold text-rose-300">
+                              📉 If Less{dir === "less" ? " (✓ Yours)" : ""}:
+                            </span>{" "}
+                            {rep.outcomeGuide.ifLess}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-800 bg-slate-900/70 text-[10.5px] uppercase text-slate-400">
+                        <th className="p-2.5">Varga</th>
+                        <th className="p-2.5">Life Domain</th>
+                        <th className="p-2.5 text-center font-mono">SAV (Δ vs D1)</th>
+                        <th className="p-2.5 text-center font-mono">BAV (Δ vs D1)</th>
+                        <th className="p-2.5">Dasha Helpers (&gt;Avg)</th>
+                        <th className="p-2.5">What Happens (If More vs. If Less)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {vargaAvReport.allVargasList.map((rep) => {
+                        const isRowSel = selectedGoelVarga === rep.vargaId;
+                        const dir = rep.outcomeGuide.activeDirection;
+                        return (
+                          <tr
+                            key={rep.vargaId}
+                            onClick={() => setSelectedGoelVarga(rep.vargaId)}
+                            className={`cursor-pointer transition-colors ${
+                              isRowSel ? "bg-amber-500/15" : "hover:bg-slate-900/70"
+                            }`}
+                          >
+                            <td className="p-2.5 font-mono font-extrabold text-amber-300 whitespace-nowrap align-top">
+                              {rep.vargaId}
+                            </td>
+                            <td className="p-2.5 text-slate-200 align-top whitespace-nowrap">
+                              <div className="font-bold">{rep.vargaName}</div>
+                              <div className="text-[10px] text-slate-400">{rep.domainLabel}</div>
+                            </td>
+                            <td className="p-2.5 text-center font-mono whitespace-nowrap align-top">
+                              <span className="font-bold text-slate-100">{rep.vargaSavTotal}</span>{" "}
+                              {rep.vargaId !== "D1" && (
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded border ${deltaColor(rep.savDelta)}`}>
+                                  {fmtDelta(rep.savDelta)}
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-2.5 text-center font-mono whitespace-nowrap align-top">
+                              <span className="font-bold text-slate-100">{rep.vargaBavTotal}</span>{" "}
+                              {rep.vargaId !== "D1" && (
+                                <span className={`text-[10px] px-1.5 py-0.5 rounded border ${deltaColor(rep.bavDelta)}`}>
+                                  {fmtDelta(rep.bavDelta)}
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-2.5 text-[11px] text-emerald-300 font-mono align-top">
+                              {rep.dashaHelpers.length > 0 ? rep.dashaHelpers.join(", ") : "—"}
+                            </td>
+                            <td className="p-2.5 text-[10.5px] space-y-1 max-w-md align-top">
+                              <div className={dir === "more" ? "text-emerald-200 font-semibold" : "text-slate-400"}>
+                                <strong className="text-emerald-300">📈 More{dir === "more" ? " (✓)" : ""}:</strong>{" "}
+                                {rep.outcomeGuide.ifMore}
+                              </div>
+                              <div className={dir === "less" ? "text-rose-200 font-semibold" : "text-slate-400"}>
+                                <strong className="text-rose-300">📉 Less{dir === "less" ? " (✓)" : ""}:</strong>{" "}
+                                {rep.outcomeGuide.ifLess}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

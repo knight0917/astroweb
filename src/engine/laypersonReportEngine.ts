@@ -8,6 +8,10 @@ import { EphemerisResult, GeoLocation } from "./types";
 import { RASHI_NAMES } from "./constants";
 import { calculateJaiminiKarakas, calculateArudhaPadas } from "./jaimini";
 import { calculateAshtakavarga } from "./ashtakavarga";
+import {
+  evaluateAshtakavargaLifeStages,
+  AshtakavargaLifeStagesReport,
+} from "./ashtakavargaLifeStages";
 import { calculateShadbala } from "./shadbala";
 import { calculateInduLagna, calculateBhagyaBindu } from "./samirTripathiSuite";
 import { evaluateRamanYogas, RamanYoga } from "./ramanYogas";
@@ -165,6 +169,7 @@ export interface LaypersonReport {
         explanation: string;
       };
     };
+    threeStages?: AshtakavargaLifeStagesReport;
   };
 
   shadbala: {
@@ -1940,6 +1945,11 @@ Your conscious life mission and outer vitality are powered by the ${sunRashi} Su
       houseScores,
       purusharthas,
       functionalDirections,
+      threeStages: evaluateAshtakavargaLifeStages(
+        ashtakavarga,
+        natalEphemeris.ascendant.rashi.index,
+        Math.max(0, Math.floor((Date.now() - birthDate.getTime()) / (365.2425 * 24 * 3600 * 1000)))
+      ),
     },
     shadbala: {
       conceptExplanation: shadbalaConcept,

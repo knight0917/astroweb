@@ -843,6 +843,53 @@ export default function ComprehensiveReportView() {
             </div>
           )}
 
+          {/* V.P. Goel Three Stages of Life (Childhood / Middle Age / Old Age) */}
+          {report.ashtakavarga.threeStages && (
+            <div className="p-4 rounded-2xl bg-slate-900/55 print:bg-slate-50 border border-slate-800 print:border-slate-300 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs sm:text-sm font-extrabold text-amber-300 print:text-amber-900">
+                    ⏳ Three Stages of Life (V.P. Goel Ashtakavarga Arc • 337 Bindus)
+                  </h3>
+                  <p className="text-[11px] text-slate-400 print:text-slate-600">
+                    {report.ashtakavarga.threeStages.lifeArcHeadline}
+                  </p>
+                </div>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-950/80 print:bg-white border border-slate-800 print:border-slate-300 text-slate-300 print:text-slate-700">
+                  Stage Avg: 112.3 pts
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {report.ashtakavarga.threeStages.stages.map((st) => (
+                  <div
+                    key={st.id}
+                    className={`p-3 rounded-xl border space-y-1.5 ${
+                      st.isCurrentStage
+                        ? "bg-amber-950/25 print:bg-amber-50 border-amber-500/50 print:border-amber-400"
+                        : "bg-slate-950/60 print:bg-white border-slate-800 print:border-slate-300"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10.5px] font-extrabold text-slate-100 print:text-slate-900">
+                        Stage {st.stageNumber}: {st.ageRange}
+                      </span>
+                      <span className="text-base font-mono font-black text-amber-300 print:text-amber-800">
+                        {st.score}
+                      </span>
+                    </div>
+                    <div className="text-[10px] font-mono text-slate-400 print:text-slate-600">
+                      H{st.houses.join("+")} • {st.stageNumber === 3 ? "Ideal" : "Floor"} {st.classicalBenchmark}
+                    </div>
+                    <div className="text-[10.5px] font-bold text-emerald-300 print:text-emerald-800">{st.tier}</div>
+                    <p className="text-[10.5px] text-slate-300 print:text-slate-700 leading-snug">
+                      {st.interpretation}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Functional Life Directions Mapping */}
           <div className="space-y-3">
             <div className="space-y-1">

@@ -11,6 +11,11 @@ import { evaluateRashiTulyaNavamsha } from "../engine/rashiTulyaNavamsha";
 import { calculateVedicEphemeris } from "../engine/ephemeris";
 import { RASHIS } from "../engine/constants";
 import { analyzeCareerJobBusiness } from "../engine/careerJobBusiness";
+import { calculateAshtakavarga } from "../engine/ashtakavarga";
+import {
+  generateVargaAshtakavargaReport,
+  PlanetVargaBinduEntry,
+} from "../engine/vargaAshtakavarga";
 
 export type VargaViewId = VargaId | "RTN";
 
@@ -46,6 +51,7 @@ export default function ShodashavargaView() {
     return (activeVargaId as VargaViewId) || "D9";
   });
   const [chartType, setChartType] = useState<"north" | "south">("north");
+  const [goelD1Overlay, setGoelD1Overlay] = useState<boolean>(false);
   const [categoryFilter, setCategoryFilter] = useState<"ALL" | "Shadvarga" | "Saptavarga" | "Dashavarga" | "RTN">("ALL");
   const [rtnLayerFilter, setRtnLayerFilter] = useState<"all" | "d9" | "d1">("all");
   const [selectedRfHouse, setSelectedRfHouse] = useState<number | null>(7);
@@ -93,6 +99,36 @@ export default function ShodashavargaView() {
     return analyzeCareerJobBusiness(ephemeris);
   }, [ephemeris, selectedVarga]);
 
+  const avResult = useMemo(() => calculateAshtakavarga(ephemeris), [ephemeris]);
+
+  const activeGoelVargaId: VargaId = isRtnMode ? "D9" : (selectedVarga as VargaId);
+
+  const vargaGoelMaster = useMemo(() => {
+    return generateVargaAshtakavargaReport(ephemeris, avResult);
+  }, [ephemeris, avResult]);
+
+  const vargaGoelReport = vargaGoelMaster.allVargas[activeGoelVargaId];
+
+  const goelPlanetMap = useMemo(() => {
+    const map = new Map<string, PlanetVargaBinduEntry>();
+    vargaGoelReport.planets.forEach((p) => map.set(p.planet, p));
+    return map;
+  }, [vargaGoelReport]);
+
+  const isGoelOverlayActive = !isRtnMode && selectedVarga !== "D1" && goelD1Overlay;
+  const d1AscRashiIndex = ((Math.floor(ephemeris.ascendant.siderealLongitude / 30) % 12) + 12) % 12;
+
+  const d1AlignedOccupants = useMemo(() => {
+    if (!isGoelOverlayActive) return null;
+    const map: Record<number, typeof vargaChart.entities> = {};
+    for (let h = 1; h <= 12; h++) map[h] = [];
+    vargaChart.entities.forEach((e) => {
+      const alignedHouse = ((e.vargaSignIndex - d1AscRashiIndex + 12) % 12) + 1;
+      map[alignedHouse].push(e);
+    });
+    return map;
+  }, [isGoelOverlayActive, vargaChart.entities, d1AscRashiIndex]);
+
   const allVargas = Object.values(VARGA_DEFINITIONS);
 
   const filteredVargas = useMemo(() => {
@@ -106,12 +142,34 @@ export default function ShodashavargaView() {
     });
   }, [categoryFilter, allVargas]);
 
-  const ascRashiIndex = isRtnMode
-    ? Math.floor(ephemeris.ascendant.siderealLongitude / 30)
-    : vargaChart.ascendant.vargaSignIndex;
+  const ascRashiIndex =
+    isRtnMode || isGoelOverlayActive
+      ? d1AscRashiIndex
+      : vargaChart.ascendant.vargaSignIndex;
 
   const getNorthRashiNum = (houseNum: number) => {
     return ((ascRashiIndex + (houseNum - 1)) % 12) + 1;
+  };
+
+  const getNorthSavPts = (houseNum: number) => {
+    const rashiIdx = (ascRashiIndex + (houseNum - 1)) % 12;
+    return avResult.sarvaRashiBindus[rashiIdx] ?? 0;
+  };
+
+  const getNorthHouseLabel = (houseNum: number) => {
+    const num = getNorthRashiNum(houseNum);
+    if (!isGoelOverlayActive) return houseNum === 1 ? `${num} (Lagna)` : `${num}`;
+    const sav = getNorthSavPts(houseNum);
+    return houseNum === 1 ? `${num} (${sav}B)` : `${num}·${sav}B`;
+  };
+
+  const getNorthLabelFill = (houseNum: number) => {
+    if (houseNum === 1) return "#10b981";
+    if (!isGoelOverlayActive) return "#94a3b8";
+    const sav = getNorthSavPts(houseNum);
+    if (sav >= 28) return "#34d399";
+    if (sav <= 23) return "#fb7185";
+    return "#fbbf24";
   };
 
   // Map RTN occupants
@@ -257,7 +315,10 @@ export default function ShodashavargaView() {
       );
     }
 
-    const list = vargaChart.houseOccupants[houseNum] || [];
+    const list =
+      isGoelOverlayActive && d1AlignedOccupants
+        ? d1AlignedOccupants[houseNum] || []
+        : vargaChart.houseOccupants[houseNum] || [];
     if (list.length === 0) return null;
 
     const count = list.length;
@@ -272,6 +333,7 @@ export default function ShodashavargaView() {
       <div className="flex flex-wrap gap-1 justify-center items-center w-full max-w-full p-1 overflow-visible">
         {list.map((p) => {
           const isSelected = selectedEntityId === p.id;
+          const goelEntry = isGoelOverlayActive ? goelPlanetMap.get(p.name) : undefined;
           return (
             <button
               key={p.id}
@@ -291,6 +353,11 @@ export default function ShodashavargaView() {
                   ? "bg-purple-950/90 text-purple-200 border border-purple-600/60 hover:border-purple-400"
                   : "bg-slate-800/95 text-amber-200 border border-slate-700 hover:border-amber-400/60"
               }`}
+              title={
+                goelEntry
+                  ? `${p.name} in ${goelEntry.vargaSignName}: Own D1 BAV ${goelEntry.vargaBavPoints} (avg ${goelEntry.exactMathAvg.toFixed(2)} • ${goelEntry.bavTier}), Sign SAV ${goelEntry.vargaSavPoints}`
+                  : undefined
+              }
             >
               <span>{p.name.substring(0, 2)}</span>
               {p.dignity === "Exalted" && <span className="text-[8px] text-emerald-400 font-black" title="Exalted (उच्च)">▲</span>}
@@ -298,7 +365,21 @@ export default function ShodashavargaView() {
               {p.isVargottama && <span className="text-[8px] text-cyan-400 font-black" title="Vargottama (वर्गोत्तम)">★</span>}
               {p.isRetro && <span className="text-[8px] text-purple-400 font-extrabold" title="Retrograde (वक्री)">R</span>}
               {p.isCombust && <span className="text-[8px] text-orange-400 font-bold" title="Combust (अस्त)">🔥</span>}
-              <span className="text-[8px] opacity-75 font-mono">{Math.floor(p.natalDegrees)}°</span>
+              {goelEntry ? (
+                <span
+                  className={`text-[8px] px-1 rounded font-mono font-black ${
+                    goelEntry.isAboveAverage
+                      ? "bg-emerald-500/25 text-emerald-200 border border-emerald-400/50"
+                      : goelEntry.bavTier === "At / Near Average"
+                      ? "bg-amber-500/20 text-amber-200"
+                      : "bg-rose-500/30 text-rose-200 border border-rose-400/50"
+                  }`}
+                >
+                  {goelEntry.vargaBavPoints}B
+                </span>
+              ) : (
+                <span className="text-[8px] opacity-75 font-mono">{Math.floor(p.natalDegrees)}°</span>
+              )}
             </button>
           );
         })}
@@ -388,6 +469,13 @@ export default function ShodashavargaView() {
           {filteredVargas.map((v) => {
             const isSelected = selectedVarga === v.id;
             const isD10 = v.id === "D10";
+            const gRep = vargaGoelMaster.allVargas[v.id];
+            const savDeltaStr =
+              v.id === "D1"
+                ? "Base"
+                : gRep.savDelta > 0
+                ? `+${gRep.savDelta}`
+                : `${gRep.savDelta}`;
             return (
               <button
                 key={v.id}
@@ -399,6 +487,7 @@ export default function ShodashavargaView() {
                     ? "bg-gradient-to-br from-purple-950/50 via-slate-900/90 to-amber-950/40 hover:bg-purple-900/60 text-amber-200 border-amber-500/60 shadow-md shadow-amber-500/10"
                     : "bg-slate-900/70 hover:bg-slate-800/80 text-slate-300 border-slate-800"
                 }`}
+                title={`${v.id} (${v.name}): Goel SAV ${gRep.vargaSavTotal} (${savDeltaStr} vs D1 ${gRep.d1BaselineSav}), BAV ${gRep.vargaBavTotal}`}
               >
                 <div className="flex items-center gap-1.5 w-full justify-between">
                   <div className="flex items-center gap-1">
@@ -415,11 +504,19 @@ export default function ShodashavargaView() {
                     )}
                   </div>
                   <span
-                    className={`text-[9px] px-1.5 py-0.2 rounded font-mono ${
-                      isSelected ? "bg-slate-950 text-amber-300" : "bg-slate-800 text-slate-400"
+                    className={`text-[9px] px-1.5 py-0.2 rounded font-mono font-bold ${
+                      isSelected
+                        ? "bg-slate-950 text-amber-300"
+                        : v.id === "D1"
+                        ? "bg-amber-950/80 text-amber-300 border border-amber-500/40"
+                        : gRep.savDelta > 0
+                        ? "bg-emerald-950/80 text-emerald-300 border border-emerald-500/40"
+                        : gRep.savDelta < 0
+                        ? "bg-rose-950/80 text-rose-300 border border-rose-500/40"
+                        : "bg-slate-800 text-slate-300"
                     }`}
                   >
-                    1/{v.divisionNumber}
+                    {savDeltaStr}
                   </span>
                 </div>
                 <span className="text-[10px] opacity-90 truncate max-w-[120px]">{v.name}</span>
@@ -506,6 +603,22 @@ export default function ShodashavargaView() {
                 </div>
               )}
 
+              {!isRtnMode && selectedVarga !== "D1" && (
+                <button
+                  type="button"
+                  onClick={() => setGoelD1Overlay((v) => !v)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer border flex items-center gap-1 ${
+                    goelD1Overlay
+                      ? "bg-emerald-500 text-slate-950 border-emerald-300 shadow"
+                      : "bg-slate-950 text-emerald-300 border-emerald-500/40 hover:bg-emerald-950/40"
+                  }`}
+                  title="V.P. Goel Visual Trick: Lock D1 Lagna at House 1 so signs match D1 1:1 and overlay D1 SAV & Own-BAV bindus"
+                >
+                  <span>📊</span>
+                  <span>{goelD1Overlay ? "D1-Aligned + SAV/BAV: ON" : "D1-Aligned + SAV/BAV"}</span>
+                </button>
+              )}
+
               <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs">
                 <button
                   onClick={() => setChartType("north")}
@@ -545,6 +658,23 @@ export default function ShodashavargaView() {
                   🌸 D9 Soul Fruit
                 </span>
               </div>
+            </div>
+          )}
+
+          {/* V.P. Goel D1-Aligned Fixed Zodiac Banner */}
+          {isGoelOverlayActive && (
+            <div className="w-full mb-3 p-2.5 rounded-xl bg-emerald-950/35 border border-emerald-500/45 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex items-center gap-2 text-emerald-200">
+                <span>📊</span>
+                <span>
+                  <strong>V.P. Goel D1-Aligned Mode:</strong> House 1 locked to D1 Lagna (
+                  <strong className="text-emerald-300">{RASHIS[d1AscRashiIndex].englishName}</strong>) so signs match D1 1:1. Numbers show{" "}
+                  <strong className="text-amber-300">D1 SAV</strong> per sign &amp; <strong className="text-cyan-300">Own BAV</strong> per planet (green = above avg Dasha helper).
+                </span>
+              </div>
+              <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-slate-950 text-emerald-300 border border-emerald-500/40">
+                SAV {vargaGoelReport.vargaSavTotal} ({vargaGoelReport.savDelta >= 0 ? `+${vargaGoelReport.savDelta}` : vargaGoelReport.savDelta}) • BAV {vargaGoelReport.vargaBavTotal} ({vargaGoelReport.bavDelta >= 0 ? `+${vargaGoelReport.bavDelta}` : vargaGoelReport.bavDelta})
+              </span>
             </div>
           )}
 
@@ -612,96 +742,96 @@ export default function ShodashavargaView() {
                 <polygon points="200,5 395,200 200,395 5,200" fill="none" stroke="#f59e0b" strokeWidth="2" />
 
                 {/* House 1 (Lagna) */}
-                <text x="200" y="28" textAnchor="middle" fill="#10b981" fontSize="12" fontWeight="bold" className="font-mono">
-                  {getNorthRashiNum(1)} (Lagna)
+                <text x="200" y={isGoelOverlayActive ? "44" : "28"} textAnchor="middle" fill={getNorthLabelFill(1)} fontSize={isGoelOverlayActive ? "9.5" : "12"} fontWeight="bold" className="font-mono">
+                  {getNorthHouseLabel(1)}
                 </text>
-                <foreignObject x="110" y="38" width="180" height="120" className="overflow-visible">
+                <foreignObject x="110" y={isGoelOverlayActive ? "50" : "38"} width="180" height={isGoelOverlayActive ? "108" : "120"} className="overflow-visible">
                   <div className="h-full flex items-center justify-center">{renderPlanetList(1)}</div>
                 </foreignObject>
 
                 {/* House 2 */}
-                <text x="120" y="24" textAnchor="middle" fill="#94a3b8" fontSize="11" fontWeight="bold" className="font-mono">
-                  {getNorthRashiNum(2)}
+                <text x="102" y="21" textAnchor="middle" fill={getNorthLabelFill(2)} fontSize={isGoelOverlayActive ? "9" : "11"} fontWeight="bold" className="font-mono">
+                  {getNorthHouseLabel(2)}
                 </text>
-                <foreignObject x="15" y="25" width="170" height="85" className="overflow-visible">
+                <foreignObject x="15" y="25" width="170" height="80" className="overflow-visible">
                   <div className="h-full flex items-center justify-center">{renderPlanetList(2)}</div>
                 </foreignObject>
 
                 {/* House 3 */}
-                <text x="28" y="110" textAnchor="middle" fill="#94a3b8" fontSize="11" fontWeight="bold" className="font-mono">
-                  {getNorthRashiNum(3)}
+                <text x={isGoelOverlayActive ? "11" : "28"} y={isGoelOverlayActive ? "64" : "110"} textAnchor={isGoelOverlayActive ? "start" : "middle"} fill={getNorthLabelFill(3)} fontSize={isGoelOverlayActive ? "8.5" : "11"} fontWeight="bold" className="font-mono">
+                  {getNorthHouseLabel(3)}
                 </text>
-                <foreignObject x="10" y="45" width="105" height="140" className="overflow-visible">
+                <foreignObject x="10" y={isGoelOverlayActive ? "68" : "45"} width="105" height={isGoelOverlayActive ? "110" : "140"} className="overflow-visible">
                   <div className="h-full flex items-center justify-center">{renderPlanetList(3)}</div>
                 </foreignObject>
 
                 {/* House 4 */}
-                <text x="75" y="165" textAnchor="middle" fill="#94a3b8" fontSize="11" fontWeight="bold" className="font-mono">
-                  {getNorthRashiNum(4)}
+                <text x={isGoelOverlayActive ? "102" : "75"} y={isGoelOverlayActive ? "132" : "165"} textAnchor="middle" fill={getNorthLabelFill(4)} fontSize={isGoelOverlayActive ? "9" : "11"} fontWeight="bold" className="font-mono">
+                  {getNorthHouseLabel(4)}
                 </text>
-                <foreignObject x="25" y="130" width="150" height="140" className="overflow-visible">
+                <foreignObject x="25" y={isGoelOverlayActive ? "138" : "130"} width="150" height={isGoelOverlayActive ? "128" : "140"} className="overflow-visible">
                   <div className="h-full flex items-center justify-center">{renderPlanetList(4)}</div>
                 </foreignObject>
 
                 {/* House 5 */}
-                <text x="28" y="300" textAnchor="middle" fill="#94a3b8" fontSize="11" fontWeight="bold" className="font-mono">
-                  {getNorthRashiNum(5)}
+                <text x={isGoelOverlayActive ? "11" : "28"} y={isGoelOverlayActive ? "342" : "300"} textAnchor={isGoelOverlayActive ? "start" : "middle"} fill={getNorthLabelFill(5)} fontSize={isGoelOverlayActive ? "8.5" : "11"} fontWeight="bold" className="font-mono">
+                  {getNorthHouseLabel(5)}
                 </text>
-                <foreignObject x="10" y="215" width="105" height="140" className="overflow-visible">
+                <foreignObject x="10" y="215" width="105" height={isGoelOverlayActive ? "118" : "140"} className="overflow-visible">
                   <div className="h-full flex items-center justify-center">{renderPlanetList(5)}</div>
                 </foreignObject>
 
                 {/* House 6 */}
-                <text x="120" y="386" textAnchor="middle" fill="#94a3b8" fontSize="11" fontWeight="bold" className="font-mono">
-                  {getNorthRashiNum(6)}
+                <text x="102" y="388" textAnchor="middle" fill={getNorthLabelFill(6)} fontSize={isGoelOverlayActive ? "9" : "11"} fontWeight="bold" className="font-mono">
+                  {getNorthHouseLabel(6)}
                 </text>
-                <foreignObject x="15" y="290" width="170" height="85" className="overflow-visible">
+                <foreignObject x="15" y="290" width="170" height="82" className="overflow-visible">
                   <div className="h-full flex items-center justify-center">{renderPlanetList(6)}</div>
                 </foreignObject>
 
                 {/* House 7 */}
-                <text x="200" y="386" textAnchor="middle" fill="#94a3b8" fontSize="11" fontWeight="bold" className="font-mono">
-                  {getNorthRashiNum(7)}
+                <text x="200" y={isGoelOverlayActive ? "364" : "386"} textAnchor="middle" fill={getNorthLabelFill(7)} fontSize={isGoelOverlayActive ? "9.5" : "11"} fontWeight="bold" className="font-mono">
+                  {getNorthHouseLabel(7)}
                 </text>
-                <foreignObject x="110" y="242" width="180" height="120" className="overflow-visible">
+                <foreignObject x="110" y="242" width="180" height={isGoelOverlayActive ? "108" : "120"} className="overflow-visible">
                   <div className="h-full flex items-center justify-center">{renderPlanetList(7)}</div>
                 </foreignObject>
 
                 {/* House 8 */}
-                <text x="280" y="386" textAnchor="middle" fill="#94a3b8" fontSize="11" fontWeight="bold" className="font-mono">
-                  {getNorthRashiNum(8)}
+                <text x="298" y="388" textAnchor="middle" fill={getNorthLabelFill(8)} fontSize={isGoelOverlayActive ? "9" : "11"} fontWeight="bold" className="font-mono">
+                  {getNorthHouseLabel(8)}
                 </text>
-                <foreignObject x="215" y="290" width="170" height="85" className="overflow-visible">
+                <foreignObject x="215" y="290" width="170" height="82" className="overflow-visible">
                   <div className="h-full flex items-center justify-center">{renderPlanetList(8)}</div>
                 </foreignObject>
 
                 {/* House 9 */}
-                <text x="372" y="300" textAnchor="middle" fill="#94a3b8" fontSize="11" fontWeight="bold" className="font-mono">
-                  {getNorthRashiNum(9)}
+                <text x={isGoelOverlayActive ? "389" : "372"} y={isGoelOverlayActive ? "342" : "300"} textAnchor={isGoelOverlayActive ? "end" : "middle"} fill={getNorthLabelFill(9)} fontSize={isGoelOverlayActive ? "8.5" : "11"} fontWeight="bold" className="font-mono">
+                  {getNorthHouseLabel(9)}
                 </text>
-                <foreignObject x="285" y="215" width="105" height="140" className="overflow-visible">
+                <foreignObject x="285" y="215" width="105" height={isGoelOverlayActive ? "118" : "140"} className="overflow-visible">
                   <div className="h-full flex items-center justify-center">{renderPlanetList(9)}</div>
                 </foreignObject>
 
                 {/* House 10 */}
-                <text x="325" y="165" textAnchor="middle" fill="#94a3b8" fontSize="11" fontWeight="bold" className="font-mono">
-                  {getNorthRashiNum(10)}
+                <text x={isGoelOverlayActive ? "298" : "325"} y={isGoelOverlayActive ? "132" : "165"} textAnchor="middle" fill={getNorthLabelFill(10)} fontSize={isGoelOverlayActive ? "9" : "11"} fontWeight="bold" className="font-mono">
+                  {getNorthHouseLabel(10)}
                 </text>
-                <foreignObject x="225" y="130" width="150" height="140" className="overflow-visible">
+                <foreignObject x="225" y={isGoelOverlayActive ? "138" : "130"} width="150" height={isGoelOverlayActive ? "128" : "140"} className="overflow-visible">
                   <div className="h-full flex items-center justify-center">{renderPlanetList(10)}</div>
                 </foreignObject>
 
                 {/* House 11 */}
-                <text x="372" y="110" textAnchor="middle" fill="#94a3b8" fontSize="11" fontWeight="bold" className="font-mono">
-                  {getNorthRashiNum(11)}
+                <text x={isGoelOverlayActive ? "389" : "372"} y={isGoelOverlayActive ? "64" : "110"} textAnchor={isGoelOverlayActive ? "end" : "middle"} fill={getNorthLabelFill(11)} fontSize={isGoelOverlayActive ? "8.5" : "11"} fontWeight="bold" className="font-mono">
+                  {getNorthHouseLabel(11)}
                 </text>
-                <foreignObject x="285" y="45" width="105" height="140" className="overflow-visible">
+                <foreignObject x="285" y={isGoelOverlayActive ? "68" : "45"} width="105" height={isGoelOverlayActive ? "110" : "140"} className="overflow-visible">
                   <div className="h-full flex items-center justify-center">{renderPlanetList(11)}</div>
                 </foreignObject>
 
                 {/* House 12 */}
-                <text x="280" y="24" textAnchor="middle" fill="#94a3b8" fontSize="11" fontWeight="bold" className="font-mono">
-                  {getNorthRashiNum(12)}
+                <text x="298" y="21" textAnchor="middle" fill={getNorthLabelFill(12)} fontSize={isGoelOverlayActive ? "9" : "11"} fontWeight="bold" className="font-mono">
+                  {getNorthHouseLabel(12)}
                 </text>
                 <foreignObject x="215" y="25" width="170" height="85" className="overflow-visible">
                   <div className="h-full flex items-center justify-center">{renderPlanetList(12)}</div>
@@ -735,14 +865,26 @@ export default function ShodashavargaView() {
                         isLagna ? "bg-emerald-950/30 ring-1 ring-inset ring-emerald-500/50" : "bg-slate-900/40"
                       }`}
                     >
-                      <div className="flex justify-between items-center text-[10px]">
-                        <span className="text-slate-400 font-semibold">{rashi.sanskritName}</span>
+                      <div className="flex justify-between items-center text-[10px] gap-0.5">
+                        <span className="text-slate-400 font-semibold truncate">{rashi.sanskritName}</span>
                         {isLagna && (
-                          <span className="text-[9px] font-extrabold px-1 bg-emerald-500 text-slate-950 rounded">
-                            LAGNA
+                          <span className="text-[8.5px] font-extrabold px-1 bg-emerald-500 text-slate-950 rounded">
+                            {isGoelOverlayActive ? "D1 LAG" : "LAGNA"}
                           </span>
                         )}
-                        <span className="text-slate-500">H{houseNum}</span>
+                        {isGoelOverlayActive ? (
+                          <span
+                            className={`text-[9px] font-mono font-bold px-1 rounded ${
+                              (avResult.sarvaRashiBindus[rashiIdx] ?? 0) >= 28
+                                ? "bg-emerald-950/80 text-emerald-300 border border-emerald-500/40"
+                                : "bg-slate-950/80 text-amber-300 border border-slate-700"
+                            }`}
+                          >
+                            {avResult.sarvaRashiBindus[rashiIdx]}B
+                          </span>
+                        ) : (
+                          <span className="text-slate-500">H{houseNum}</span>
+                        )}
                       </div>
                       <div className="flex-1 flex items-center justify-center my-0.5 overflow-visible">
                         {renderPlanetList(houseNum)}
@@ -798,6 +940,45 @@ export default function ShodashavargaView() {
                     <span className="font-mono font-bold text-amber-300">
                       D9 Lagna: {rtnResult.d9LagnaRashi.englishName}
                     </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* V.P. Goel Ashtakavarga D9 Prarabdha Scorecard inside RTN Mode */}
+              <div className="glass-panel p-4 rounded-2xl border border-emerald-500/35 shadow-xl bg-slate-950/90 space-y-3">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                  <span className="text-[10px] font-extrabold text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <span>📊</span>
+                    <span>V.P. Goel D9 Ashtakavarga vs. D1 Baseline</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-amber-300">
+                    SAV {vargaGoelReport.vargaSavTotal} ({vargaGoelReport.savDelta >= 0 ? `+${vargaGoelReport.savDelta}` : vargaGoelReport.savDelta}) • BAV {vargaGoelReport.vargaBavTotal} ({vargaGoelReport.bavDelta >= 0 ? `+${vargaGoelReport.bavDelta}` : vargaGoelReport.bavDelta})
+                  </span>
+                </div>
+                <div className="space-y-1.5 text-[10.5px] leading-snug">
+                  <div
+                    className={`p-2 rounded-lg border ${
+                      vargaGoelReport.outcomeGuide.activeDirection === "more"
+                        ? "bg-emerald-950/40 border-emerald-500/55 text-emerald-100"
+                        : "bg-slate-900/70 border-slate-800 text-slate-300"
+                    }`}
+                  >
+                    <strong className="text-emerald-300">
+                      📈 What Happens If More{vargaGoelReport.outcomeGuide.activeDirection === "more" ? " (✓ Your Chart)" : ""}:
+                    </strong>{" "}
+                    {vargaGoelReport.outcomeGuide.ifMore}
+                  </div>
+                  <div
+                    className={`p-2 rounded-lg border ${
+                      vargaGoelReport.outcomeGuide.activeDirection === "less"
+                        ? "bg-rose-950/40 border-rose-500/55 text-rose-100"
+                        : "bg-slate-900/70 border-slate-800 text-slate-300"
+                    }`}
+                  >
+                    <strong className="text-rose-300">
+                      📉 What Happens If Less{vargaGoelReport.outcomeGuide.activeDirection === "less" ? " (✓ Your Chart)" : ""}:
+                    </strong>{" "}
+                    {vargaGoelReport.outcomeGuide.ifLess}
                   </div>
                 </div>
               </div>
@@ -1311,6 +1492,169 @@ export default function ShodashavargaView() {
                       {vargaChart.varga.deityGroup}
                     </span>
                   </div>
+                </div>
+              </div>
+
+              {/* V.P. Goel Ashtakavarga Projection Scorecard (All 16 Vargas: D1–D60) */}
+              <div className="glass-panel p-4 rounded-2xl border border-emerald-500/35 shadow-xl bg-slate-950/90 space-y-3">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                  <span className="text-[10px] font-extrabold text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <span>📊</span>
+                    <span>
+                      {selectedVarga === "D1"
+                        ? "V.P. Goel Personal D1 Baseline (7 Planets)"
+                        : `V.P. Goel Ashtakavarga on ${vargaGoelReport.vargaId} (vs. D1 Baseline)`}
+                    </span>
+                  </span>
+                  {selectedVarga !== "D1" && (
+                    <button
+                      type="button"
+                      onClick={() => setGoelD1Overlay((v) => !v)}
+                      className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-900/50 cursor-pointer"
+                    >
+                      {goelD1Overlay ? "Overlay ON" : "Overlay on Chart"}
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 font-mono text-xs">
+                  <div className="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
+                    <span className="text-[9.5px] font-sans uppercase text-slate-400 block">
+                      {selectedVarga === "D1"
+                        ? "Method 1: D1 SAV Baseline"
+                        : `Method 1: SAV vs D1 (${vargaGoelReport.d1BaselineSav})`}
+                    </span>
+                    <div className="flex items-baseline justify-between mt-0.5">
+                      <span className="text-base font-black text-slate-100">{vargaGoelReport.vargaSavTotal}</span>
+                      {selectedVarga !== "D1" && (
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded border font-bold ${
+                            vargaGoelReport.savDelta > 0
+                              ? "text-emerald-300 bg-emerald-950/60 border-emerald-500/40"
+                              : vargaGoelReport.savDelta < 0
+                              ? "text-rose-300 bg-rose-950/60 border-rose-500/40"
+                              : "text-amber-300 bg-amber-950/60 border-amber-500/40"
+                          }`}
+                        >
+                          {vargaGoelReport.savDelta >= 0 ? `+${vargaGoelReport.savDelta}` : vargaGoelReport.savDelta}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[9.5px] font-sans text-slate-400 block mt-0.5">
+                      {selectedVarga === "D1" ? "Personal Starting Line" : vargaGoelReport.savTier}
+                    </span>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800">
+                    <span className="text-[9.5px] font-sans uppercase text-slate-400 block">
+                      {selectedVarga === "D1"
+                        ? "Method 2: D1 BAV Baseline"
+                        : `Method 2: BAV vs D1 (${vargaGoelReport.d1BaselineBav})`}
+                    </span>
+                    <div className="flex items-baseline justify-between mt-0.5">
+                      <span className="text-base font-black text-slate-100">{vargaGoelReport.vargaBavTotal}</span>
+                      {selectedVarga !== "D1" && (
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded border font-bold ${
+                            vargaGoelReport.bavDelta > 0
+                              ? "text-emerald-300 bg-emerald-950/60 border-emerald-500/40"
+                              : vargaGoelReport.bavDelta < 0
+                              ? "text-rose-300 bg-rose-950/60 border-rose-500/40"
+                              : "text-amber-300 bg-amber-950/60 border-amber-500/40"
+                          }`}
+                        >
+                          {vargaGoelReport.bavDelta >= 0 ? `+${vargaGoelReport.bavDelta}` : vargaGoelReport.bavDelta}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[9.5px] font-sans text-slate-400 block mt-0.5">
+                      {selectedVarga === "D1" ? "Personal Planet Sum" : vargaGoelReport.bavTier}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-slate-400 font-bold">Method 3 Dasha Helpers (&gt;Avg):</span>
+                    {vargaGoelReport.planets.filter((p) => p.isAboveAverage).length > 0 ? (
+                      vargaGoelReport.planets
+                        .filter((p) => p.isAboveAverage)
+                        .map((p) => (
+                          <span
+                            key={p.planet}
+                            className="px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-500/40 font-mono text-[10px] font-bold"
+                          >
+                            {p.planet} {p.vargaBavPoints}
+                          </span>
+                        ))
+                    ) : (
+                      <span className="text-slate-500">None above mathematical avg</span>
+                    )}
+                  </div>
+
+                  {/* Always-visible What Happens If More vs What Happens If Less for EVERY Varga */}
+                  <div className="space-y-1.5 text-[10.5px] leading-snug">
+                    <div
+                      className={`p-2.5 rounded-xl border ${
+                        vargaGoelReport.outcomeGuide.activeDirection === "more"
+                          ? "bg-emerald-950/40 border-emerald-400/65 text-emerald-100 ring-1 ring-emerald-500/30"
+                          : "bg-slate-900/75 border-slate-800 text-slate-300"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 mb-0.5">
+                        <span className="font-bold text-emerald-300">
+                          📈 What Happens If More ({selectedVarga === "D1" ? "Higher Baseline" : `> D1 ${vargaGoelReport.d1BaselineSav}`})
+                        </span>
+                        {vargaGoelReport.outcomeGuide.activeDirection === "more" && (
+                          <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded-full bg-emerald-500 text-slate-950">
+                            ✓ YOUR CHART
+                          </span>
+                        )}
+                      </div>
+                      <p>{vargaGoelReport.outcomeGuide.ifMore}</p>
+                    </div>
+
+                    <div
+                      className={`p-2.5 rounded-xl border ${
+                        vargaGoelReport.outcomeGuide.activeDirection === "less"
+                          ? "bg-rose-950/40 border-rose-400/65 text-rose-100 ring-1 ring-rose-500/30"
+                          : "bg-slate-900/75 border-slate-800 text-slate-300"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 mb-0.5">
+                        <span className="font-bold text-rose-300">
+                          📉 What Happens If Less ({selectedVarga === "D1" ? "Leaner Baseline" : `< D1 ${vargaGoelReport.d1BaselineSav}`})
+                        </span>
+                        {vargaGoelReport.outcomeGuide.activeDirection === "less" && (
+                          <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded-full bg-rose-500 text-white">
+                            ✓ YOUR CHART
+                          </span>
+                        )}
+                      </div>
+                      <p>{vargaGoelReport.outcomeGuide.ifLess}</p>
+                    </div>
+                  </div>
+
+                  {vargaGoelReport.prarabdhaNote && (
+                    <p className="text-[10.5px] text-emerald-300 bg-emerald-950/30 border border-emerald-500/35 p-2 rounded-lg">
+                      🌸 {vargaGoelReport.prarabdhaNote}
+                    </p>
+                  )}
+                  {vargaGoelReport.careerDirection && (
+                    <p className="text-[10.5px] text-amber-200 bg-amber-950/30 border border-amber-500/35 p-2 rounded-lg">
+                      💼 {vargaGoelReport.careerDirection.summary}
+                    </p>
+                  )}
+                  {vargaGoelReport.birthTimeGuard && vargaGoelReport.vargaId === "D60" && (
+                    <p className="text-[10.5px] text-purple-200 bg-purple-950/35 border border-purple-500/40 p-2 rounded-lg">
+                      ⏱️ {vargaGoelReport.birthTimeGuard.reliabilityNote}
+                    </p>
+                  )}
+                  {vargaGoelReport.horaCaveat && (
+                    <p className="text-[10.5px] text-amber-200 bg-amber-950/35 border border-amber-500/40 p-2 rounded-lg">
+                      ℹ️ {vargaGoelReport.horaCaveat}
+                    </p>
+                  )}
                 </div>
               </div>
 

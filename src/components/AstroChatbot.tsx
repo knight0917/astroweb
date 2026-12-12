@@ -49,6 +49,8 @@ import { calculateAllLagnas } from "../engine/allLagnas";
 import { calculateAshtakavarga } from "../engine/ashtakavarga";
 import { generateAshtakavargaPredictiveReport } from "../engine/ashtakavargaPredictive";
 import { generateAshtakavargaSecretsReport } from "../engine/ashtakavargaSecrets";
+import { generateVargaAshtakavargaReport } from "../engine/vargaAshtakavarga";
+import { evaluateAshtakavargaLifeStages } from "../engine/ashtakavargaLifeStages";
 import { evaluatePersonalBavMuhurta } from "../engine/muhurta";
 import { arbitratePredictiveQuery, PredictiveArbitrationResult } from "../engine/predictiveArbitrator";
 import { EphemerisResult } from "../engine/types";
@@ -3223,6 +3225,96 @@ ${pairsMd}
 ${mod27Md}
 
 *⚡ Instant BVB Ashtakavarga Secrets Computation (0ms)*`;
+  }
+
+  // Interceptor 39C: V.P. Goel (BVB / Saral Jyotish) Ashtakavarga on Divisional Charts (Vargas)
+  if (
+    /\b(v\.?\s*p\.?\s*goel|vp goel|saral jyotish|ashtakavarga.*(divisional|varga|d9|d10|d60|navamsha|dashamsha)|divisional.*ashtakavarga|varga.*(sav|bav).*baseline|d1.*baseline.*(d9|d10|varga)|prarabdha.*(ashtakavarga|d9.*sav|d9.*bav))\b/i.test(q)
+  ) {
+    const goel = generateVargaAshtakavargaReport(natalEphem);
+    const d9 = goel.priorityVargas.D9;
+    const d10 = goel.priorityVargas.D10;
+    const d60 = goel.priorityVargas.D60;
+    const fmtD = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+
+    const keyRows = goel.keyVargas
+      .map(
+        (v) =>
+          `- **${v.vargaId} (${v.vargaName}):** SAV **${v.vargaSavTotal}** (${fmtD(v.savDelta)} vs D1 • ${v.savTier}) | BAV **${v.vargaBavTotal}** (${fmtD(v.bavDelta)} • ${v.bavTier}) | Dasha Helpers (>Avg): **${v.dashaHelpers.join(", ") || "None"}**`
+      )
+      .join("\n");
+
+    return `### 📊 **V.P. Goel Ashtakavarga on Divisional Charts (Personal D1 Baseline)**
+
+#### 🎯 **1. Personal D1 Baselines (${goel.d1LagnaSignName} Lagna • 7 Classical Planets):**
+- **D1 SAV Baseline:** **${goel.d1BaselineSav} points**
+- **D1 BAV Baseline:** **${goel.d1BaselineBav} points**
+- *Why Personal Baselines?* Fixed textbook minimums miss individual starting conditions — every Varga is measured up or down relative to **your own D1 baseline**.
+
+#### 🌸 **2. D9 Navamsha (Prarabdha & Overall Life Trajectory — Not Marriage-Only):**
+- **SAV:** **${d9.vargaSavTotal}** (${fmtD(d9.savDelta)} vs D1 → **${d9.savTier}**) | **BAV:** **${d9.vargaBavTotal}** (${fmtD(d9.bavDelta)} vs D1 → **${d9.bavTier}**)
+- **Primary Dasha Helpers (>Math Avg):** **${d9.dashaHelpers.join(", ") || "None"}**
+- ${d9.combinedVerdict}
+
+#### 💼 **3. D10 Dashamsha (Career & Status Trajectory):**
+- **SAV:** **${d10.vargaSavTotal}** (${fmtD(d10.savDelta)} vs D1 → **${d10.savTier}**) | **BAV:** **${d10.vargaBavTotal}** (${fmtD(d10.bavDelta)} vs D1 → **${d10.bavTier}**)
+- ${d10.careerDirection?.summary || d10.combinedVerdict}
+
+#### 🌌 **4. D60 Shashtiamsha (Supreme Karmic Root + Birth-Time Guard):**
+- **SAV:** **${d60.vargaSavTotal}** (${fmtD(d60.savDelta)}) | **BAV:** **${d60.vargaBavTotal}** (${fmtD(d60.bavDelta)}) | **Helpers:** **${d60.dashaHelpers.join(", ") || "None"}**
+- ${d60.birthTimeGuard ? `⏱️ **${d60.birthTimeGuard.boundaryVulnerabilityIndex}:** ${d60.birthTimeGuard.reliabilityNote}` : "Verify exact birth time (~2 min/sign) and prioritize D9 as the primary check."}
+
+#### 📈 **5. Key Divisional Charts vs. D1 Baseline:**
+${keyRows}
+
+*⚡ Instant V.P. Goel Divisional Ashtakavarga Computation (0ms)*`;
+  }
+
+  // Interceptor 39D: V.P. Goel Three Stages of Life (Childhood H1-4, Middle Age H5-8, Old Age H9-12) & Classical Ideal House Bindus
+  if (
+    /\b(three stages? of life|3 stages? of life|(childhood|middle age|old age).*(ashtakavarga|sav|bindu)|(ashtakavarga|sav|bindu).*(childhood|middle age|old age)|ideal.*(house|sav).*bindu|classical ideal.*bindu|ashtakavarga vs shadbala|shadbala vs ashtakavarga|100.*102.*135|bindus? vs rekhas?)\b/i.test(q)
+  ) {
+    const av = calculateAshtakavarga(natalEphem);
+    const evalDate = transitEphem?.utcDate ? new Date(transitEphem.utcDate) : new Date();
+    const birthDate = new Date(natalEphem.utcDate);
+    const ageNow = Math.max(
+      0,
+      Math.floor((evalDate.getTime() - birthDate.getTime()) / (365.2425 * 24 * 3600 * 1000))
+    );
+    const ls = evaluateAshtakavargaLifeStages(av, natalEphem.ascendant.rashi.index, ageNow);
+
+    const stageMd = ls.stages
+      .map(
+        (s) =>
+          `- **${s.name} (${s.ageRange} • H${s.houses.join("+")}):** **${s.score} pts** *(Classical ${s.stageNumber === 3 ? "Ideal" : "Floor"} ${s.classicalBenchmark} • vs Avg 112.3: ${s.deltaFromFlatAvg >= 0 ? "+" : ""}${s.deltaFromFlatAvg})* → **${s.tier}**${s.isCurrentStage ? " ⭐ *Current Stage*" : ""}\n  - ${s.interpretation}`
+      )
+      .join("\n");
+
+    const idealMd = ls.houseIdeals
+      .map(
+        (hi) =>
+          `- **${hi.title}${hi.signName ? ` (${hi.signName})` : ""}:** Actual **${hi.actualBindus}** vs Classical Ideal **${hi.idealBindus}** (${hi.delta >= 0 ? "+" : ""}${hi.delta}) → **${hi.status}**`
+      )
+      .join("\n");
+
+    return `### ⏳ **V.P. Goel Three Stages of Life & Classical Ideal House Bindus (337 SAV)**
+
+#### 📈 **1. Your Life-Energy Arc:**
+- **${ls.lifeArcHeadline}**
+- ${ls.conservationSummary}
+
+#### 🕰️ **2. Three Functional Stages of Life (Flat Avg: 112.3 pts/block):**
+${stageMd}
+
+#### 🏛️ **3. 12 Houses vs. Classical Ideal SAV Points (25, 22, 29, 24, 25, 34, 19, 24, 29, 36, 54, 16):**
+${idealMd}
+
+#### ⚖️ **4. Ashtakavarga vs. Shadbala & Diagnostic Scope:**
+- ${ls.shadbalaVsAshtakavargaNote}
+- ${ls.terminologyNote}
+- *${ls.brahmaVakyaDisclaimer}*
+
+*⚡ Instant V.P. Goel Life-Stages Computation (0ms)*`;
   }
 
   // Interceptor 40: BVB / R.C. Dadwal Predictive Ashtakavarga Suite (Kendra+Trikona, 0-Bindu, Dasha BAV, Personal BAV Muhurta, Lagna BAV Health/Freedom)

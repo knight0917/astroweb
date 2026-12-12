@@ -19,6 +19,11 @@ import {
   evaluateRotatedBavDasha,
   generateAshtakavargaSecretsReport,
 } from "./ashtakavargaSecrets";
+import {
+  generateVargaAshtakavargaReport,
+  evaluateDashaPlanetVargaSupport,
+} from "./vargaAshtakavarga";
+import { evaluateAshtakavargaLifeStages } from "./ashtakavargaLifeStages";
 import { calculateJaiminiKarakas, calculateArudhaPadas, analyzeKarakamsha, calculateArgala } from "./jaimini";
 import { evaluateRamanYogas } from "./ramanYogas";
 import { mapYogaActivationTimeline } from "./yogaActivation";
@@ -318,10 +323,12 @@ export function buildAstroDossier(
     ].join("\n");
   } catch (_) {}
 
-  // 8. Ashtakavarga SAV Points + 7-Planet BAV + BVB / R.C. Dadwal Predictive Telemetry + Manoj Kaushik Secrets
+  // 8. Ashtakavarga SAV Points + 7-Planet BAV + BVB / R.C. Dadwal Predictive Telemetry + Manoj Kaushik Secrets + V.P. Goel Divisional Bindus
   let ashtakavargaSummary = "";
   let bvbAshtakavargaPredictiveSummary = "";
   let kaushikAshtakavargaSecretsSummary = "";
+  let goelVargaAshtakavargaSummary = "";
+  let goelLifeStagesSummary = "";
   let ashtakavargaResult: any = null;
   try {
     const pred = generateAshtakavargaPredictiveReport(
@@ -439,6 +446,58 @@ export function buildAstroDossier(
       `- **Annual House + Live Jupiter Overlay:** ${ag.synthesis} -> **${ag.growthRating}**`,
       `- **Shodhya Pinda Mod-27 Sensitive Nakshatras:** ${mod27Str}`,
     ].filter(Boolean).join("\n");
+
+    const goelVarga = generateVargaAshtakavargaReport(natalEphemeris, av);
+    const gD9 = goelVarga.priorityVargas.D9;
+    const gD10 = goelVarga.priorityVargas.D10;
+    const gD60 = goelVarga.priorityVargas.D60;
+    const fmtSignDelta = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+    const keyVargasLine = goelVarga.allDivisionalVargas
+      .map(
+        (v) =>
+          `${v.vargaId}: SAV ${v.vargaSavTotal} (${fmtSignDelta(v.savDelta)}), BAV ${v.vargaBavTotal} (${fmtSignDelta(v.bavDelta)}), Helpers(>Avg): ${v.dashaHelpers.join("/") || "None"}`
+      )
+      .join(" | ");
+    const mdGoelSupport = mdBav
+      ? evaluateDashaPlanetVargaSupport(mdBav.dashaPlanet, natalEphemeris, goelVarga)
+      : null;
+
+    goelVargaAshtakavargaSummary = [
+      `- **Personal D1 Baselines (7 Classical Planets, ${goelVarga.d1LagnaSignName} Lagna):** D1 SAV Baseline = **${goelVarga.d1BaselineSav} pts** | D1 BAV Baseline = **${goelVarga.d1BaselineBav} pts**`,
+      `- **D9 Navamsha (Prarabdha / Overall Life Trajectory — NOT Marriage-Only):** SAV **${gD9.vargaSavTotal}** (${fmtSignDelta(gD9.savDelta)} vs D1 -> ${gD9.savTier}) | BAV **${gD9.vargaBavTotal}** (${fmtSignDelta(gD9.bavDelta)} vs D1 -> ${gD9.bavTier}) | Dasha Helpers (>Math Avg): **${gD9.dashaHelpers.join(", ") || "None"}**`,
+      `- **D10 Dashamsha (Career & Status):** SAV **${gD10.vargaSavTotal}** (${fmtSignDelta(gD10.savDelta)} vs D1 -> ${gD10.savTier}) | BAV **${gD10.vargaBavTotal}** (${fmtSignDelta(gD10.bavDelta)} vs D1 -> ${gD10.bavTier}) | Career Drivers: **${gD10.careerDirection?.summary || gD10.dashaHelpers.join(", ")}**`,
+      `- **D60 Shashtiamsha (Supreme Karmic Root + Birth-Time Guard):** SAV **${gD60.vargaSavTotal}** (${fmtSignDelta(gD60.savDelta)}) | BAV **${gD60.vargaBavTotal}** (${fmtSignDelta(gD60.bavDelta)}) | Helpers: **${gD60.dashaHelpers.join(", ") || "None"}**${gD60.birthTimeGuard ? ` | Guard: ${gD60.birthTimeGuard.boundaryVulnerabilityIndex} (~${gD60.birthTimeGuard.timeSpanMinutesTotal}m/sign)` : ""}`,
+      `- **Key Vargas Matrix (vs D1 Baseline):** ${keyVargasLine}`,
+      mdGoelSupport ? `- **Active Mahadasha (${mdGoelSupport.dashaPlanet}) Varga BAV Support:** ${mdGoelSupport.overallSummary}` : "",
+    ].filter(Boolean).join("\n");
+
+    const nativeAgeNow = Math.max(
+      0,
+      Math.floor((evaluationDate.getTime() - birthDate.getTime()) / (365.2425 * 24 * 3600 * 1000))
+    );
+    const ls = evaluateAshtakavargaLifeStages(
+      av,
+      natalEphemeris.ascendant.rashi.index,
+      nativeAgeNow
+    );
+    const stageLines = ls.stages
+      .map(
+        (s) =>
+          `Stage ${s.stageNumber} (${s.ageRange}, H${s.houses.join("+")}): **${s.score} pts** (Classical ${s.stageNumber === 3 ? "Ideal" : "Floor"} ${s.classicalBenchmark}, vs Avg 112.3: ${s.deltaFromFlatAvg >= 0 ? "+" : ""}${s.deltaFromFlatAvg}) -> ${s.tier}${s.isCurrentStage ? " [CURRENT STAGE]" : ""}`
+      )
+      .join(" | ");
+    const houseIdealsLine = ls.houseIdeals
+      .map((hi) => `H${hi.house}:${hi.actualBindus}/${hi.idealBindus}(${hi.status})`)
+      .join(", ");
+
+    goelLifeStagesSummary = [
+      `- **Life Arc Headline (337 Bindus, Stage Avg 112.3):** ${ls.lifeArcHeadline}`,
+      `- **Three Stages of Life (Lagna House-Based):** ${stageLines}`,
+      `- **337-Bindu Conservation:** ${ls.conservationSummary}`,
+      `- **12 Houses vs. Classical Ideals (25,22,29,24,25,34,19,24,29,36,54,16):** ${houseIdealsLine}`,
+      `- **High Positive Houses:** ${ls.highPositiveHouses.map((n) => `H${n}`).join(", ") || "None"} | **Trik Watch (H8/H12 High):** ${ls.trikWatchHouses.map((n) => `H${n}`).join(", ") || "Balanced"}`,
+      `- **Diagnostic Scope:** ${ls.shadbalaVsAshtakavargaNote} ${ls.brahmaVakyaDisclaimer}`,
+    ].join("\n");
   } catch (_) {}
 
   // 9A. Complete 12 Houses (Bhava) Occupancy & Lordship Matrix
@@ -2650,7 +2709,13 @@ export function buildAstroDossier(
       bvbAshtakavargaPredictiveSummary,
       "",
       "#### ✨ 98. MANOJ KAUSHIK (BVB) ASHTAKAVARGA SECRETS — 4 KHANDAS, 7 SAV PAIRINGS, PRASTARA SECRETS, ROTATED BAV DASHA, SADE SATI MOON BAV & SHODHYA PINDA MOD-27 NAKSHATRA TRIGGERS:",
-      kaushikAshtakavargaSecretsSummary
+      kaushikAshtakavargaSecretsSummary,
+      "",
+      "#### 📊 99. V.P. GOEL (BVB / SARAL JYOTISH) ASHTAKAVARGA ON DIVISIONAL CHARTS — PERSONAL D1 BASELINES, D9 PRARABDHA, D10 CAREER, D60 SENSITIVITY & VARGA BAV DASHA FILTER:",
+      goelVargaAshtakavargaSummary,
+      "",
+      "#### ⏳ 100. V.P. GOEL THREE STAGES OF LIFE (CHILDHOOD H1–4, MIDDLE AGE H5–8, OLD AGE H9–12) & CLASSICAL IDEAL HOUSE BINDUS (25..16 = 337):",
+      goelLifeStagesSummary
     );
   } else if (intent === "marriage") {
     lines.push(
@@ -2698,7 +2763,13 @@ export function buildAstroDossier(
       medhajMksPastLifeSummary,
       "",
       "#### 🌪️ 87. MEDHAJ ASTRO RAHU-KETU TRANSIT, ROHINI BHEDANA & REMEDIES DOSSIER (SESSIONS 83, 88 & 89):",
-      medhajRahuKetuTransitSummary
+      medhajRahuKetuTransitSummary,
+      "",
+      "#### 📊 99. V.P. GOEL (BVB / SARAL JYOTISH) ASHTAKAVARGA ON DIVISIONAL CHARTS — PERSONAL D1 BASELINES, D9 PRARABDHA, D10 CAREER, D60 SENSITIVITY & VARGA BAV DASHA FILTER:",
+      goelVargaAshtakavargaSummary,
+      "",
+      "#### ⏳ 100. V.P. GOEL THREE STAGES OF LIFE (CHILDHOOD H1–4, MIDDLE AGE H5–8, OLD AGE H9–12) & CLASSICAL IDEAL HOUSE BINDUS (25..16 = 337):",
+      goelLifeStagesSummary
     );
   } else if (intent === "progeny_children") {
     lines.push(
@@ -2827,7 +2898,13 @@ export function buildAstroDossier(
       bvbAshtakavargaPredictiveSummary,
       "",
       "#### ✨ 98. MANOJ KAUSHIK (BVB) ASHTAKAVARGA SECRETS — 4 KHANDAS, 7 SAV PAIRINGS, PRASTARA SECRETS, ROTATED BAV DASHA, SADE SATI MOON BAV & SHODHYA PINDA MOD-27 NAKSHATRA TRIGGERS:",
-      kaushikAshtakavargaSecretsSummary
+      kaushikAshtakavargaSecretsSummary,
+      "",
+      "#### 📊 99. V.P. GOEL (BVB / SARAL JYOTISH) ASHTAKAVARGA ON DIVISIONAL CHARTS — PERSONAL D1 BASELINES, D9 PRARABDHA, D10 CAREER, D60 SENSITIVITY & VARGA BAV DASHA FILTER:",
+      goelVargaAshtakavargaSummary,
+      "",
+      "#### ⏳ 100. V.P. GOEL THREE STAGES OF LIFE (CHILDHOOD H1–4, MIDDLE AGE H5–8, OLD AGE H9–12) & CLASSICAL IDEAL HOUSE BINDUS (25..16 = 337):",
+      goelLifeStagesSummary
     );
   } else {
     // INTENT === "all": FULL 70 SECTIONS ENCYCLOPEDIC DOSSIER
@@ -3084,7 +3161,13 @@ export function buildAstroDossier(
       bvbAshtakavargaPredictiveSummary,
       "",
       "#### ✨ 98. MANOJ KAUSHIK (BVB) ASHTAKAVARGA SECRETS — 4 KHANDAS, 7 SAV PAIRINGS, PRASTARA SECRETS, ROTATED BAV DASHA, SADE SATI MOON BAV & SHODHYA PINDA MOD-27 NAKSHATRA TRIGGERS:",
-      kaushikAshtakavargaSecretsSummary
+      kaushikAshtakavargaSecretsSummary,
+      "",
+      "#### 📊 99. V.P. GOEL (BVB / SARAL JYOTISH) ASHTAKAVARGA ON DIVISIONAL CHARTS — PERSONAL D1 BASELINES, D9 PRARABDHA, D10 CAREER, D60 SENSITIVITY & VARGA BAV DASHA FILTER:",
+      goelVargaAshtakavargaSummary,
+      "",
+      "#### ⏳ 100. V.P. GOEL THREE STAGES OF LIFE (CHILDHOOD H1–4, MIDDLE AGE H5–8, OLD AGE H9–12) & CLASSICAL IDEAL HOUSE BINDUS (25..16 = 337):",
+      goelLifeStagesSummary
     );
   }
 

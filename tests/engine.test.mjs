@@ -10898,3 +10898,238 @@ test("Phase 78: Manoj Kaushik (BVB) Ashtakavarga Secrets (4 Khandas, 7 SAV Pairi
   const dossier = buildAstroDossier(natalEphem, transitEphem, transitDate, "male", undefined, "all");
   assert.ok(dossier.includes("98. MANOJ KAUSHIK (BVB) ASHTAKAVARGA SECRETS"), "Dossier must include Section 98");
 });
+
+test("Phase 79: V.P. Goel Ashtakavarga on Divisional Charts (Personal D1 Baselines, Methods 1–3, D9 Prarabdha, D10 Career, D60 Sensitivity & Section 99)", async () => {
+  const { calculateVedicEphemeris } = await import("../src/engine/ephemeris.ts");
+  const { calculateAshtakavarga } = await import("../src/engine/ashtakavarga.ts");
+  const { calculateVargaSign } = await import("../src/engine/shodashavarga.ts");
+  const {
+    GOEL_SEVEN_PLANETS,
+    BPHS_PLANET_BAV_TOTALS,
+    ALL_VARGA_IDS,
+    generateVargaAshtakavargaReport,
+    evaluateDashaPlanetVargaSupport,
+  } = await import("../src/engine/vargaAshtakavarga.ts");
+  const { buildAstroDossier } = await import("../src/engine/chatContext.ts");
+
+  const delhiLoc = {
+    cityName: "New Delhi",
+    country: "India",
+    latitude: 28.6139,
+    longitude: 77.209,
+    elevation: 216,
+    timezoneOffsetHours: 5.5,
+  };
+  const birthDate = new Date("1991-08-15T04:15:00Z");
+  const transitDate = new Date("2026-12-12T06:00:00Z");
+  const natalEphem = calculateVedicEphemeris(birthDate, delhiLoc, "Lahiri", "WholeSign", "Mean");
+  const transitEphem = calculateVedicEphemeris(transitDate, delhiLoc, "Lahiri", "WholeSign", "Mean");
+  const av = calculateAshtakavarga(natalEphem);
+
+  // 1. Exact BPHS BAV totals invariant (sum === 337)
+  const bphsSum = GOEL_SEVEN_PLANETS.reduce((acc, p) => acc + BPHS_PLANET_BAV_TOTALS[p], 0);
+  assert.strictEqual(bphsSum, 337, "7-planet BPHS BAV totals must sum to 337");
+
+  const report = generateVargaAshtakavargaReport(natalEphem, av);
+  assert.strictEqual(Object.keys(report.allVargas).length, ALL_VARGA_IDS.length, "Must evaluate all 16 Vargas");
+  assert.strictEqual(report.allVargasList.length, 16, "allVargasList must contain all 16 Shodashavarga charts");
+  assert.strictEqual(report.allDivisionalVargas.length, 15, "allDivisionalVargas must contain D2..D60");
+  assert.ok(report.strongestUpliftVarga.vargaId && report.lowestDipVarga.vargaId, "Must report strongest uplift and lowest dip");
+
+  // Verify every single one of the 16 Shodashavarga charts has rich If More / If Less outcomes & valid activeDirection
+  for (const vId of ALL_VARGA_IDS) {
+    const vr = report.allVargas[vId];
+    assert.ok(vr.outcomeGuide.ifMore.length > 30, `${vId} must have detailed ifMore explanation`);
+    assert.ok(vr.outcomeGuide.ifLess.length > 30, `${vId} must have detailed ifLess explanation`);
+    assert.ok(vr.outcomeGuide.ifEqual.length > 20, `${vId} must have ifEqual explanation`);
+    if (vId === "D1") {
+      assert.strictEqual(vr.outcomeGuide.activeDirection, "equal");
+    } else if (vr.savDelta > 0) {
+      assert.strictEqual(vr.outcomeGuide.activeDirection, "more");
+    } else if (vr.savDelta < 0) {
+      assert.strictEqual(vr.outcomeGuide.activeDirection, "less");
+    }
+  }
+
+  // 2. D1 Self-Projection Invariant (savDelta === 0, bavDelta === 0)
+  const d1 = report.allVargas.D1;
+  assert.strictEqual(d1.vargaSavTotal, report.d1BaselineSav);
+  assert.strictEqual(d1.vargaBavTotal, report.d1BaselineBav);
+  assert.strictEqual(d1.savDelta, 0, "D1 SAV delta against itself must be 0");
+  assert.strictEqual(d1.bavDelta, 0, "D1 BAV delta against itself must be 0");
+
+  // 3. Independent Hand-Verification of Methods 1, 2, 3 across D9, D10, D60
+  for (const vId of ["D9", "D10", "D60"]) {
+    const vRep = report.allVargas[vId];
+    let manualSav = 0;
+    let manualBav = 0;
+    const manualHelpers = [];
+
+    for (const p of GOEL_SEVEN_PLANETS) {
+      const lon = natalEphem.planets[p].siderealLongitude;
+      const d1Sign = Math.floor(lon / 30) % 12;
+      const vSign = calculateVargaSign(lon, vId);
+      const sPts = av.sarvaRashiBindus[vSign];
+      const bPts = av.bav[p].rashiBindus[vSign];
+      const exactAvg = av.bav[p].totalBindus / 12;
+
+      manualSav += sPts;
+      manualBav += bPts;
+      if (bPts > exactAvg) manualHelpers.push(p);
+
+      const entry = vRep.planets.find((x) => x.planet === p);
+      assert.ok(entry, `${vId} must contain planet ${p}`);
+      assert.strictEqual(entry.vargaSignIndex, vSign);
+      assert.strictEqual(entry.vargaSavPoints, sPts);
+      assert.strictEqual(entry.vargaBavPoints, bPts);
+      assert.strictEqual(entry.helperMinBindus, p === "Mars" || p === "Saturn" ? 4 : 5);
+      assert.strictEqual(entry.isAboveAverage, bPts > exactAvg);
+
+      // Vargottama invariance check
+      if (vSign === d1Sign) {
+        assert.strictEqual(entry.isVargottama, true, `${p} in ${vId} matching D1 sign must be Vargottama`);
+        assert.strictEqual(entry.savDelta, 0);
+        assert.strictEqual(entry.bavDelta, 0);
+      }
+    }
+
+    assert.strictEqual(vRep.vargaSavTotal, manualSav, `${vId} Method 1 SAV total must match hand sum`);
+    assert.strictEqual(vRep.savDelta, manualSav - report.d1BaselineSav);
+    assert.strictEqual(vRep.vargaBavTotal, manualBav, `${vId} Method 2 BAV total must match hand sum`);
+    assert.strictEqual(vRep.bavDelta, manualBav - report.d1BaselineBav);
+    assert.deepStrictEqual(vRep.dashaHelpers, manualHelpers, `${vId} Method 3 helpers must match exact BAV > total/12`);
+  }
+
+  // 4. Domain Guardrails: D9 Prarabdha, D10 Career Direction, D60 Birth-Time Guard, D2 Hora Caveat
+  assert.ok(
+    report.priorityVargas.D9.prarabdhaNote?.includes("Prarabdha") &&
+      report.priorityVargas.D9.prarabdhaNote?.toLowerCase().includes("marriage"),
+    "D9 must explicitly explain Prarabdha trajectory vs marriage-only misconception"
+  );
+  assert.ok(report.priorityVargas.D10.careerDirection?.summary.length > 20, "D10 must generate careerDirection summary");
+  assert.ok(report.priorityVargas.D60.birthTimeGuard, "D60 must attach birthTimeGuard");
+  assert.strictEqual(report.priorityVargas.D60.birthTimeGuard.timeSpanMinutesTotal, 2, "D60 span must be 2 minutes/sign");
+  assert.ok(report.allVargas.D2.horaCaveat?.includes("Leo and Cancer"), "D2 Hora must attach 2-sign caveat");
+
+  // 5. Dasha Planet Varga Support (Classical + Rahu/Ketu Dispositor Resolution)
+  const jupSup = evaluateDashaPlanetVargaSupport("Jupiter", natalEphem, report);
+  assert.strictEqual(jupSup.d9.evaluatedViaDispositor, false);
+  assert.strictEqual(jupSup.d9.bavPlanetUsed, "Jupiter");
+
+  const rahuSup = evaluateDashaPlanetVargaSupport("Rahu", natalEphem, report);
+  assert.strictEqual(rahuSup.d9.evaluatedViaDispositor, true, "Rahu Dasha must resolve via D9 sign dispositor");
+  assert.strictEqual(rahuSup.d10.evaluatedViaDispositor, true, "Rahu Dasha must resolve via D10 sign dispositor");
+  assert.ok(GOEL_SEVEN_PLANETS.includes(rahuSup.d9.bavPlanetUsed), "Rahu dispositor must be a classical 7 planet");
+
+  // 6. Chatbot Dossier Section 99 across all intents
+  for (const intent of ["all", "career", "marriage"]) {
+    const dossier = buildAstroDossier(natalEphem, transitEphem, transitDate, "male", undefined, intent);
+    assert.ok(
+      dossier.includes("99. V.P. GOEL (BVB / SARAL JYOTISH) ASHTAKAVARGA ON DIVISIONAL CHARTS"),
+      `Dossier (${intent}) must include Section 99`
+    );
+  }
+});
+
+test("Phase 80: V.P. Goel Three Stages of Life (H1–4, H5–8, H9–12) & Classical Ideal House Bindus (25..16 = 337)", async () => {
+  const { calculateVedicEphemeris } = await import("../src/engine/ephemeris.ts");
+  const { calculateAshtakavarga } = await import("../src/engine/ashtakavarga.ts");
+  const {
+    CLASSICAL_IDEAL_HOUSE_BINDUS,
+    WORKED_STAGE_BENCHMARKS,
+    evaluateAshtakavargaLifeStages,
+  } = await import("../src/engine/ashtakavargaLifeStages.ts");
+  const { calculateLaypersonReport } = await import("../src/engine/laypersonReportEngine.ts");
+  const { buildAstroDossier } = await import("../src/engine/chatContext.ts");
+
+  // 1. Classical Ideal House Bindus Exact Sum Invariants (100 + 102 + 135 = 337)
+  assert.strictEqual(CLASSICAL_IDEAL_HOUSE_BINDUS.length, 12);
+  const idealS1 = CLASSICAL_IDEAL_HOUSE_BINDUS.slice(0, 4).reduce((s, h) => s + h.idealBindus, 0);
+  const idealS2 = CLASSICAL_IDEAL_HOUSE_BINDUS.slice(4, 8).reduce((s, h) => s + h.idealBindus, 0);
+  const idealS3 = CLASSICAL_IDEAL_HOUSE_BINDUS.slice(8, 12).reduce((s, h) => s + h.idealBindus, 0);
+  assert.strictEqual(idealS1, 100, "Classical Ideal Stage 1 (H1–4) must sum to 100");
+  assert.strictEqual(idealS2, 102, "Classical Ideal Stage 2 (H5–8) must sum to 102");
+  assert.strictEqual(idealS3, 135, "Classical Ideal Stage 3 (H9–12) must sum to 135");
+  assert.strictEqual(idealS1 + idealS2 + idealS3, 337, "All 12 Classical Ideal House Bindus must sum to 337");
+  assert.strictEqual(WORKED_STAGE_BENCHMARKS.length, 5, "Must include all 5 V.P. Goel worked benchmarks");
+
+  // 2. Live Chart Conservation & Polarity Verification
+  const delhiLoc = {
+    cityName: "New Delhi",
+    country: "India",
+    latitude: 28.6139,
+    longitude: 77.209,
+    elevation: 216,
+    timezoneOffsetHours: 5.5,
+  };
+  const birthDate = new Date("1991-08-15T04:15:00Z");
+  const transitDate = new Date("2026-12-12T06:00:00Z");
+  const natalEphem = calculateVedicEphemeris(birthDate, delhiLoc, "Lahiri", "WholeSign", "Mean");
+  const transitEphem = calculateVedicEphemeris(transitDate, delhiLoc, "Lahiri", "WholeSign", "Mean");
+  const av = calculateAshtakavarga(natalEphem);
+
+  const report = evaluateAshtakavargaLifeStages(av, natalEphem.ascendant.rashi.index, 35);
+  const houseStagesSum = report.stages.reduce((acc, s) => acc + s.score, 0);
+  const signRefSum = report.signBasedReference.blocks.reduce((acc, b) => acc + b.score, 0);
+  assert.strictEqual(houseStagesSum, 337, "House-based 3 stages must conserve all 337 SAV bindus");
+  assert.strictEqual(signRefSum, 337, "Reference sign-based 3 blocks must also sum to 337");
+  assert.strictEqual(report.stages[1].isCurrentStage, true, "Age 35 must highlight Stage 2 (Middle Age)");
+
+  for (const st of report.stages) {
+    assert.ok(st.ifMore.length > 30, `Stage ${st.stageNumber} must include ifMore guidance`);
+    assert.ok(st.ifLess.length > 30, `Stage ${st.stageNumber} must include ifLess guidance`);
+  }
+  for (const hi of report.houseIdeals) {
+    assert.ok(hi.ifMore.length > 25 && hi.ifLess.length > 25, `House ${hi.house} must include ifMore/ifLess`);
+    if (hi.house === 8 || hi.house === 12) {
+      assert.strictEqual(hi.polarity, "trik_caution");
+    } else {
+      assert.strictEqual(hi.polarity, "beneficial_higher");
+    }
+  }
+
+  // 3. Synthetic Worked Cases: Lata Mangeshkar (123/102/112), Ramakrishna (110/100/127) & Trik Watch (H8=38, H12=30)
+  const lataAv = {
+    ...av,
+    sarvaHouseBindus: [32, 28, 35, 28, 25, 26, 25, 26, 28, 28, 30, 26], // 123, 102, 112
+  };
+  const lataRes = evaluateAshtakavargaLifeStages(lataAv, 1, 70);
+  assert.strictEqual(lataRes.stages[0].score, 123);
+  assert.strictEqual(lataRes.stages[0].tier, "Smooth & Very Comfortable Upbringing");
+  assert.strictEqual(lataRes.stages[1].score, 102);
+  assert.strictEqual(lataRes.stages[1].tier, "Active Work & Productive Effort");
+  assert.strictEqual(lataRes.stages[2].score, 112);
+  assert.strictEqual(lataRes.stages[2].tier, "Comfortable & Self-Reliant Later Years");
+  assert.strictEqual(lataRes.stages[2].isCurrentStage, true);
+
+  const ramaAv = {
+    ...av,
+    sarvaHouseBindus: [28, 27, 28, 27, 20, 22, 20, 38, 30, 32, 35, 30], // 110, 100 (H8=38), 127 (H12=30)
+  };
+  const ramaRes = evaluateAshtakavargaLifeStages(ramaAv, 10, 45);
+  assert.strictEqual(ramaRes.stages[0].score, 110);
+  assert.strictEqual(ramaRes.stages[1].score, 100);
+  assert.strictEqual(ramaRes.stages[1].tier, "Intense Hard Work / Heavy Responsibility");
+  assert.strictEqual(ramaRes.stages[2].score, 127);
+  assert.strictEqual(ramaRes.stages[2].tier, "Abundant, Independent & Respected Old Age");
+  assert.deepStrictEqual(ramaRes.trikWatchHouses, [8, 12], "H8=38 and H12=30 must both trigger Trik High (Watch)");
+
+  // 4. Layperson Report & Chatbot Section 100 Integration
+  const layperson = calculateLaypersonReport({
+    natalEphemeris: natalEphem,
+    birthDate,
+    location: delhiLoc,
+    name: "Phase 80 Test",
+    gender: "male",
+  });
+  assert.ok(layperson.ashtakavarga.threeStages, "Layperson report must include ashtakavarga.threeStages");
+  assert.strictEqual(layperson.ashtakavarga.threeStages.stages.length, 3);
+
+  for (const intent of ["all", "career", "marriage"]) {
+    const dossier = buildAstroDossier(natalEphem, transitEphem, transitDate, "male", undefined, intent);
+    assert.ok(
+      dossier.includes("100. V.P. GOEL THREE STAGES OF LIFE"),
+      `Dossier (${intent}) must include Section 100`
+    );
+  }
+});

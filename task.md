@@ -2235,6 +2235,56 @@
   - [x] Add Subtest 170 verifying all Phase 78 formulas, invariants, edge cases (`mod 27 === 0 -> Revati`, `reducedBindu === 0`, Exalted/Vargottama paradox), and Section 98 dossier output.
   - [x] Verify `npx tsc --noEmit` (0 errors), 11/11 Ashtakavarga/Gochar/Patel/Phase 64/67/77/78 tests passing, `npm run build` (clean), and live browser QA across all 4 updated views with 0 console/page errors.
 
+---
+
+# Phase 79: V.P. Goel's Ashtakavarga on Divisional Charts (Vargas)
+
+## Status: Complete & Verified (0 TS Errors, 11/11 Ashtakavarga/Shodashavarga/Phase 77–79 Tests Passing, Production Build & Live Browser QA Verified)
+- **Trigger Keywords**: `astrological-calculation`, `audit-code-review`, `varga-ashtakavarga`, `vp-goel-divisional-bindus`, `d1-personal-baseline`, `varga-sav-bav-projection`, `d9-prarabdha-trajectory`, `d10-career-bav-filter`, `d1-aligned-varga-overlay`
+- **Single Source of Truth**: Implement V.P. Goel's cross-Varga Ashtakavarga projection framework (Personal D1 SAV/BAV baselines, Methods 1–3 across D1–D60, D9 Prarabdha & D10 career direction, D60 birth-time sensitivity guard, D1-Aligned visual overlay) across engine, UI, Dasha, and Chatbot.
+
+## Phases & Milestones
+
+- [x] **Phase 79.1: Core Varga-Ashtakavarga Engine (`src/engine/vargaAshtakavarga.ts`)**
+  - [x] Compute personal 7-planet D1 SAV Baseline and D1 BAV Baseline (strictly Sun → Saturn).
+  - [x] Implement Method 1 (Varga SAV projection vs D1 SAV Baseline), Method 2 (Varga Own-BAV sum vs D1 BAV Baseline), and Method 3 (Individual Planet BAV vs exact BPHS mathematical average `totalBav / 12` Dasha filter).
+  - [x] Attach D9 *Prarabdha* framing, D10 Career Direction signals, D60/D9 birth-time sensitivity from `calculateVargaSensitivities()`, D2 Hora caveat, and Rahu/Ketu Varga dispositor resolution.
+- [x] **Phase 79.2: Ashtakavarga Hub Tab (`src/components/AshtakavargaView.tsx`)**
+  - [x] Add `📊 Divisional Vargas (V.P. Goel)` tab with D1 Baseline strip, Priority Executive Trio (`D9`, `D10`, `D60`), interactive Varga deep-dive (Methods 1–3 + active MD/AD highlight), and Key Vargas Comparison Matrix.
+- [x] **Phase 79.3: Shodashavarga D1-Aligned Overlay & Scorecard (`src/components/ShodashavargaView.tsx`)**
+  - [x] Add `Varga Lagna` vs `D1-Aligned + SAV/BAV` toggle on `D2`–`D60` charts (North & South Indian) keeping D1 Ascendant in House 1 with SAV house badges & planet `[BAV]` chips.
+  - [x] Add compact Goel Projection Scorecard in the right analysis column and polish North Indian Diamond SVG label spacing.
+- [x] **Phase 79.4: Dasha Cross-Filter (`src/components/DashaView.tsx`)**
+  - [x] Add compact V.P. Goel D9 (*Prarabdha*) & D10 (*Career*) BAV support strip on active Mahadasha & Antardasha cards.
+- [x] **Phase 79.5: Chatbot Telemetry, System Prompt & Instant Interceptor (`chatContext.ts`, `chatPrompt.ts`, `AstroChatbot.tsx`)**
+  - [x] Add Section 99 in `src/engine/chatContext.ts` (all/career/marriage/remedies intents), Rule `0BA` in `src/engine/chatPrompt.ts`, and instant regex interceptor `39C` in `src/components/AstroChatbot.tsx`.
+- [x] **Phase 79.6: Verification, Tests & Live Browser QA (`tests/engine.test.mjs`)**
+  - [x] Add Subtest 171 verifying all formulas, invariants (`D1 delta === 0`, Vargottama invariance, BPHS averages sum `= 337`), D60 sensitivity, D2 caveat, Rahu/Ketu dispositor fallback, and Section 99 output.
+  - [x] Verify `npx tsc --noEmit`, 11/11 targeted tests, `npm run build`, and live browser visual QA across updated views with 0 console/page errors.
+
+---
+
+# Phase 80: V.P. Goel's Three Stages of Life & Classical Ideal House Bindus (Ashtakavarga)
+
+## Status: Complete & Verified (0 TS Errors, 12/12 Ashtakavarga/Shodashavarga/Phase 77–80 Tests Passing & Production Build Clean)
+- **Trigger Keywords**: `astrological-calculation`, `audit-code-review`, `three-stages-ashtakavarga`, `classical-ideal-house-bindus`, `vp-goel-life-stages`, `sav-337-conservation`, `ashtakavarga-vs-shadbala`
+- **Single Source of Truth**: Implement V.P. Goel's Three Stages of Life (`H1–4` vs `100`, `H5–8` vs `102`, `H9–12` vs `135`, flat avg `112.3`) and Classical Ideal Points per House (`25, 22, 29, 24, 25, 34, 19, 24, 29, 36, 54, 16`; sum `= 337`) with If-More/If-Less guidance across engine, Ashtakavarga UI, Layperson Report, and Chatbot.
+
+## Phases & Milestones
+
+- [x] **Phase 80.1: Core Life-Stages & Classical Ideal Houses Engine (`src/engine/ashtakavargaLifeStages.ts`)**
+  - [x] Define `CLASSICAL_IDEAL_HOUSE_BINDUS` (`25..16`, sums `100 + 102 + 135 = 337`) with polarity rules (`beneficial_higher` vs `trik_caution` for H8 & H12) and plain-English `ifMore`/`ifLess` guidance for all 12 houses.
+  - [x] Implement `evaluateAshtakavargaLifeStages(av, ascendantSignIndex?, currentAge?)` computing the 3 Lagna house blocks (`H1–4`, `H5–8`, `H9–12`), reference-only sign-based blocks (`Pisces–Gemini`, `Cancer–Libra`, `Scorpio–Aquarius`), 337-bindu conservation arc, Ashtakavarga vs. Shadbala note, and 5 historical lecture benchmarks.
+- [x] **Phase 80.2: Ashtakavarga Hub Tab 2 Sub-Pill 4 (`src/components/AshtakavargaView.tsx`)**
+  - [x] Add `⏳ Three Stages & Ideal Houses (V.P. Goel)` sub-pill inside Tab 2 (`Predictive Diagnostics (BVB)`) with 3-Stage timeline cards (with If-More/If-Less), Conservation & Shadbala vs. Ashtakavarga strip, 12-House Classical Ideal matrix, and collapsible historical benchmarks + reference sign blocks.
+- [x] **Phase 80.3: Layperson Report & Printable Blueprint (`laypersonReportEngine.ts`, `ComprehensiveReportView.tsx`)**
+  - [x] Attach `threeStages` onto `report.ashtakavarga` and render a print-friendly 3-Stage summary strip inside Chapter 04 of `ComprehensiveReportView.tsx`.
+- [x] **Phase 80.4: Chatbot Telemetry, System Prompt & Instant Interceptor (`chatContext.ts`, `chatPrompt.ts`, `AstroChatbot.tsx`)**
+  - [x] Add Section 100 in `src/engine/chatContext.ts`, Rule `0BB` in `src/engine/chatPrompt.ts`, and instant regex Interceptor 39D in `src/components/AstroChatbot.tsx`.
+- [x] **Phase 80.5: Automated Tests & Build Verification (`tests/engine.test.mjs`)**
+  - [x] Add Subtest 172 verifying all sums (`100+102+135=337`), live conservation invariants, H8/H12 Trik polarity, Lata Mangeshkar & Ramakrishna synthetic tier checks, Layperson Report attachment, and Section 100 output.
+  - [x] Verify `npx tsc --noEmit`, targeted tests, `npm run build`, and live preview refresh on port 3005.
+
 
 
 
