@@ -502,7 +502,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
   nodeType: defaultNodeType,
   gender: "male",
   showModernPlanets: false,
-  showUpagrahas: true,
+  showUpagrahas: false,
   viewMode: "kundli-north",
   activeVargaId: "D9",
   setActiveVargaId: (vargaId: string) => set({ activeVargaId: vargaId }),

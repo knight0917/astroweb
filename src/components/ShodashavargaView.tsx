@@ -16,6 +16,7 @@ import {
   generateVargaAshtakavargaReport,
   PlanetVargaBinduEntry,
 } from "../engine/vargaAshtakavarga";
+import UpagrahaToggleButton from "./UpagrahaToggleButton";
 
 export type VargaViewId = VargaId | "RTN";
 
@@ -618,6 +619,8 @@ export default function ShodashavargaView() {
                   <span>{goelD1Overlay ? "D1-Aligned + SAV/BAV: ON" : "D1-Aligned + SAV/BAV"}</span>
                 </button>
               )}
+
+              {!isRtnMode && <UpagrahaToggleButton />}
 
               <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs">
                 <button

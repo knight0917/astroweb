@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
+import { useAstroStore } from "../store/useAstroStore";
 import { calculateShodashavargaChart, VargaChartResult } from "../engine/shodashavarga";
 import { EphemerisResult } from "../engine/types";
 import { RASHIS } from "../engine/constants";
+import UpagrahaToggleButton from "./UpagrahaToggleButton";
 
 interface MatchmakingChartsDeckProps {
   boyEphem: EphemerisResult;
@@ -59,6 +61,8 @@ function SingleKundliSvg({
                 ? "bg-amber-950/90 text-amber-300 border border-amber-500"
                 : p.isVargottama
                 ? "bg-cyan-950/90 text-cyan-300 border border-cyan-400"
+                : p.isUpagraha
+                ? "bg-purple-950/90 text-purple-300 border border-purple-500/50"
                 : themeColor === "pink"
                 ? "bg-pink-950/80 text-pink-200 border border-pink-700/60"
                 : themeColor === "sky"
@@ -261,13 +265,14 @@ export default function MatchmakingChartsDeck({
   boyName,
   girlName,
 }: MatchmakingChartsDeckProps) {
+  const { showUpagrahas, showModernPlanets } = useAstroStore();
   const [chartView, setChartView] = useState<ChartViewMode>("all");
   const [chartStyle, setChartStyle] = useState<"north" | "south">("north");
 
-  const boyD1 = useMemo(() => calculateShodashavargaChart(boyEphem, "D1"), [boyEphem]);
-  const boyD9 = useMemo(() => calculateShodashavargaChart(boyEphem, "D9"), [boyEphem]);
-  const girlD1 = useMemo(() => calculateShodashavargaChart(girlEphem, "D1"), [girlEphem]);
-  const girlD9 = useMemo(() => calculateShodashavargaChart(girlEphem, "D9"), [girlEphem]);
+  const boyD1 = useMemo(() => calculateShodashavargaChart(boyEphem, "D1", showUpagrahas, showModernPlanets), [boyEphem, showUpagrahas, showModernPlanets]);
+  const boyD9 = useMemo(() => calculateShodashavargaChart(boyEphem, "D9", showUpagrahas, showModernPlanets), [boyEphem, showUpagrahas, showModernPlanets]);
+  const girlD1 = useMemo(() => calculateShodashavargaChart(girlEphem, "D1", showUpagrahas, showModernPlanets), [girlEphem, showUpagrahas, showModernPlanets]);
+  const girlD9 = useMemo(() => calculateShodashavargaChart(girlEphem, "D9", showUpagrahas, showModernPlanets), [girlEphem, showUpagrahas, showModernPlanets]);
 
   return (
     <div className="glass-panel p-5 md:p-6 rounded-2xl border border-slate-800 bg-slate-950/80 shadow-2xl space-y-5">
@@ -333,6 +338,8 @@ export default function MatchmakingChartsDeck({
               South Indian (Box)
             </button>
           </div>
+
+          <UpagrahaToggleButton />
         </div>
       </div>
 

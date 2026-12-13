@@ -12,6 +12,7 @@ import {
   NORTH_HOUSE_CENTERS,
   SOUTH_RASHI_CENTERS,
 } from "../engine/aspectRays";
+import UpagrahaToggleButton from "./UpagrahaToggleButton";
 
 export interface ActiveHoverEntity {
   id: string;
@@ -384,6 +385,8 @@ function KundliChart() {
               South (Box)
             </button>
           </div>
+
+          <UpagrahaToggleButton />
         </div>
       </div>
 

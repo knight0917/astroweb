@@ -8,6 +8,7 @@ import { AyanamshaType, HouseSystem, NodeType, GeoLocation } from "../engine/typ
 import { PlaceAutocompleteInput } from "./PlaceAutocompleteInput";
 import BirthDetailsModal from "./BirthDetailsModal";
 import VoiceLauncherModal from "./VoiceLauncherModal";
+import UpagrahaToggleButton from "./UpagrahaToggleButton";
 
 export default function HeaderNav() {
   const [mounted, setMounted] = useState(false);
@@ -538,16 +539,7 @@ export default function HeaderNav() {
               <option value="True">True Node</option>
             </select>
 
-            <button
-              onClick={() => setShowUpagrahas(!showUpagrahas)}
-              className={`px-2.5 py-1.5 rounded-lg font-bold border transition-all text-xs cursor-pointer ${
-                showUpagrahas
-                  ? "bg-purple-900/60 border-purple-500 text-purple-200 shadow"
-                  : "bg-slate-900/80 border-slate-700 text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Upagrahas
-            </button>
+            <UpagrahaToggleButton compact />
           </div>
 
           {/* PC Voice Wake Launcher Button (Desktop/Tablet header quick access) */}

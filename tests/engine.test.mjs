@@ -11349,3 +11349,26 @@ test("Phase 82: Ashtakavarga Shodhana Unification, Rashi-Fixed Plot Vastu & Moon
   const expectedDurHrs = 3.75 / (fastTransit.planets.Moon.speed / 24);
   assert.ok(Math.abs(slotDurHrs - expectedDurHrs) < 1e-6, "Kakshya slot duration must match actual Moon speed");
 });
+
+test("Phase 83: Upagrahas Hidden by Default Across All Charts & Toggle Verification", async () => {
+  const { useAstroStore } = await import("../src/store/useAstroStore.ts");
+  const { calculateShodashavargaChart } = await import("../src/engine/shodashavarga.ts");
+
+  const initial = useAstroStore.getState();
+  assert.strictEqual(initial.showUpagrahas, false, "showUpagrahas must default to false so charts hide Upagrahas initially");
+
+  const d1Hidden = calculateShodashavargaChart(initial.ephemeris, "D1", initial.showUpagrahas, initial.showModernPlanets);
+  const d9Hidden = calculateShodashavargaChart(initial.ephemeris, "D9", initial.showUpagrahas, initial.showModernPlanets);
+  assert.strictEqual(d1Hidden.entities.some((e) => e.isUpagraha), false, "D1 chart entities must exclude Upagrahas when hidden");
+  assert.strictEqual(d9Hidden.entities.some((e) => e.isUpagraha), false, "D9 chart entities must exclude Upagrahas when hidden");
+
+  initial.setShowUpagrahas(true);
+  const toggled = useAstroStore.getState();
+  assert.strictEqual(toggled.showUpagrahas, true, "setShowUpagrahas(true) must enable Upagraha visibility globally");
+  const d9Shown = calculateShodashavargaChart(toggled.ephemeris, "D9", toggled.showUpagrahas, toggled.showModernPlanets);
+  assert.strictEqual(d9Shown.entities.filter((e) => e.isUpagraha).length, 11, "D9 chart must include all 11 Upagrahas when shown");
+
+  // Reset store state cleanly
+  toggled.setShowUpagrahas(false);
+  assert.strictEqual(useAstroStore.getState().showUpagrahas, false);
+});

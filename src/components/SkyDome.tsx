@@ -35,6 +35,7 @@ import {
 } from "./skydome/visuals";
 import VerticalTimeTravel from "./VerticalTimeTravel";
 import PlanetIndexDeck from "./PlanetIndexDeck";
+import UpagrahaToggleButton from "./UpagrahaToggleButton";
 import {
   evaluateNeechaVakriPlanets,
   evaluateCombustionNuances,
@@ -1901,6 +1902,8 @@ export default function SkyDome() {
             <span className="text-xs">{isFullscreen ? "⤓" : "⛶"}</span>
             <span className="hidden sm:inline">{isFullscreen ? "Exit" : "Full"}</span>
           </button>
+
+          <UpagrahaToggleButton className="px-2.5 sm:px-3 py-1.5 rounded-xl backdrop-blur-md shadow-lg" />
         </div>
       </div>
 
