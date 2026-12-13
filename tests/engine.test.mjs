@@ -11372,3 +11372,143 @@ test("Phase 83: Upagrahas Hidden by Default Across All Charts & Toggle Verificat
   toggled.setShowUpagrahas(false);
   assert.strictEqual(useAstroStore.getState().showUpagrahas, false);
 });
+
+test("Phase 84: Vimshottari Dasha 6-Level Recursive Drill-Down & Back-Step Navigation", async () => {
+  const { calculateVimshottariDasha } = await import("../src/engine/dasha.ts");
+  const {
+    DASHA_LEVELS,
+    findActiveDashaPath,
+    getDashaDrilldownView,
+    stepBackDashaPath,
+  } = await import("../src/engine/dashaDrilldown.ts");
+
+  const birthDate = new Date("1999-09-17T12:59:25Z");
+  const evalDate = new Date("2026-12-13T17:15:00Z");
+  const moonLon = 218.5; // Jyeshtha / Scorpio sample longitude
+  const result = calculateVimshottariDasha(birthDate, moonLon, evalDate);
+
+  // 1. Walk down all 6 levels (MD -> AD -> PD -> SD -> PrD -> DD)
+  let path = [];
+  for (let depth = 0; depth < DASHA_LEVELS.length; depth++) {
+    const view = getDashaDrilldownView(result, path, evalDate);
+    assert.strictEqual(view.currentLevel.depth, depth);
+    assert.strictEqual(view.items.length, 9, `Depth ${depth} (${view.currentLevel.code}) must list 9 planets`);
+    assert.strictEqual(view.canGoBack, depth > 0);
+    assert.strictEqual(view.breadcrumbs.length, depth);
+
+    if (view.parentPeriod) {
+      assert.ok(
+        view.items[0].startDate.getTime() >= view.parentPeriod.startDate.getTime() - 1000,
+        "First child must start within parent boundary"
+      );
+      assert.ok(
+        view.items[8].endDate.getTime() <= view.parentPeriod.endDate.getTime() + 1000,
+        "Last child must end within parent boundary"
+      );
+    }
+
+    if (depth < DASHA_LEVELS.length - 1) {
+      assert.strictEqual(view.items[2].canDrillDown, true);
+      path = [...path, 2];
+    } else {
+      assert.strictEqual(view.items[0].canDrillDown, false, "Level 6 Dehadasha is leaf tier");
+      assert.ok(view.items[0].classicalEffect, "Dehadasha rows include classical BPHS/Udu effect");
+    }
+  }
+
+  // 2. Step back one level at a time down to root
+  for (let expectedLen = 4; expectedLen >= 0; expectedLen--) {
+    path = stepBackDashaPath(path);
+    assert.strictEqual(path.length, expectedLen);
+  }
+  assert.deepStrictEqual(stepBackDashaPath([]), []);
+
+  // 3. Invalid / stale path index clamps safely to valid prefix
+  const clampedView = getDashaDrilldownView(result, [1, 99, 2], evalDate);
+  assert.deepStrictEqual(clampedView.effectivePath, [1]);
+  assert.strictEqual(clampedView.currentLevel.code, "AD");
+
+  // 4. Active path resolution down to Dehadasha leaf
+  const activePath = findActiveDashaPath(result, evalDate, 5);
+  assert.strictEqual(activePath.length, 5, "Must resolve all 5 parent indices down to Dehadasha");
+  const leafView = getDashaDrilldownView(result, activePath, evalDate);
+  assert.strictEqual(leafView.currentLevel.code, "DD");
+  assert.ok(leafView.activeRowIndex >= 0 && leafView.activeRowIndex < 9, "Active Dehadasha must be highlighted");
+  assert.strictEqual(leafView.items[leafView.activeRowIndex].isActive, true);
+});
+
+test("Phase 85: Homepage KundliChart Shodashavarga (D1-D60) & Live Transit (Gochar) Lens Scenes", async () => {
+  const { buildKundliChartScene, VARGA_ORDER } = await import("../src/engine/kundliMode.ts");
+  const { calculateShodashavargaChart } = await import("../src/engine/shodashavarga.ts");
+
+  const delhi = POPULAR_CITIES.find((c) => c.cityName === "New Delhi") || POPULAR_CITIES[0];
+  const birthUtc = new Date("1999-09-17T12:59:25Z");
+  const transitUtc = new Date("2026-12-13T17:15:00Z");
+
+  const natalEphem = calculateVedicEphemeris(birthUtc, delhi, "Lahiri", "WholeSign", "Mean");
+  const transitEphem = calculateVedicEphemeris(transitUtc, delhi, "Lahiri", "WholeSign", "Mean");
+
+  // 1. All 16 Shodashavarga charts build accurately without D1 special point leakage in D2-D60
+  assert.strictEqual(VARGA_ORDER.length, 16);
+  for (const vId of VARGA_ORDER) {
+    const scene = buildKundliChartScene({
+      mode: { kind: "varga", vargaId: vId },
+      natalEphemeris: natalEphem,
+      showUpagrahas: false,
+      showModernPlanets: false,
+    });
+    const expectedVarga = calculateShodashavargaChart(natalEphem, vId, false, false);
+    assert.strictEqual(scene.baseAscRashiIndex, expectedVarga.ascendant.vargaSignIndex, `${vId} Lagna sign must match Shodashavarga engine`);
+
+    const allBadges = Object.values(scene.houseOccupants).flat();
+    assert.strictEqual(allBadges.some((b) => b.isUpagraha), false, `${vId} must hide Upagrahas when showUpagrahas=false`);
+    if (vId === "D1") {
+      assert.strictEqual(allBadges.filter((b) => b.isSpecialPoint).length, 2, "D1 must retain IL & BB markers");
+    } else {
+      assert.strictEqual(allBadges.filter((b) => b.isSpecialPoint).length, 0, `${vId} must not mix D1-only IL/BB markers`);
+      assert.strictEqual(allBadges.length, 9, `${vId} must display all 9 classical grahas`);
+    }
+  }
+
+  // 2. Transit anchored to Natal Lagna vs Natal Moon (Chandra Lagna)
+  const transitLagnaScene = buildKundliChartScene({
+    mode: { kind: "transit", anchor: "lagna", includeNatal: true },
+    natalEphemeris: natalEphem,
+    transitEphemeris: transitEphem,
+    showUpagrahas: false,
+    showModernPlanets: false,
+  });
+  const natalAscRashi = Math.floor((((natalEphem.ascendant.siderealLongitude % 360) + 360) % 360) / 30) % 12;
+  const natalMoonRashi = Math.floor((((natalEphem.planets.Moon.siderealLongitude % 360) + 360) % 360) / 30) % 12;
+
+  assert.strictEqual(transitLagnaScene.baseAscRashiIndex, natalAscRashi);
+  assert.ok(transitLagnaScene.gocharSummary, "Transit scene must include Gochar telemetry");
+  const lagnaBadges = Object.values(transitLagnaScene.houseOccupants).flat();
+  assert.strictEqual(lagnaBadges.filter((b) => !b.isTransit).length, 9, "IncludeNatal=true must include 9 natal grahas");
+  assert.strictEqual(lagnaBadges.filter((b) => b.isTransit).length, 9, "Transit overlay must include 9 transit grahas");
+
+  const transitSaturn = lagnaBadges.find((b) => b.id === "transit_Saturn");
+  assert.ok(transitSaturn && transitSaturn.aspectPlanetId === "Saturn", "Transit badges must preserve base planet ID for Graha Drishti rays");
+
+  const transitMoonScene = buildKundliChartScene({
+    mode: { kind: "transit", anchor: "moon", includeNatal: true },
+    natalEphemeris: natalEphem,
+    transitEphemeris: transitEphem,
+    showUpagrahas: false,
+    showModernPlanets: false,
+  });
+  assert.strictEqual(transitMoonScene.baseAscRashiIndex, natalMoonRashi);
+  assert.ok(transitMoonScene.houseOccupants[1].some((b) => !b.isTransit && b.id === "Moon"), "Natal Moon must reside in House 1 under Chandra Lagna transit anchor");
+
+  // 3. Transit-only mode omits natal badges cleanly
+  const transitOnlyScene = buildKundliChartScene({
+    mode: { kind: "transit", anchor: "lagna", includeNatal: false },
+    natalEphemeris: natalEphem,
+    transitEphemeris: transitEphem,
+    showUpagrahas: false,
+    showModernPlanets: false,
+  });
+  const onlyBadges = Object.values(transitOnlyScene.houseOccupants).flat();
+  assert.strictEqual(onlyBadges.length, 9);
+  assert.strictEqual(onlyBadges.every((b) => b.isTransit === true), true);
+});

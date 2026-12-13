@@ -8,9 +8,10 @@ import { calculateIshtaKashta } from "../engine/ishtaKashta";
 import { calculateBadhakaAvasthas } from "../engine/badhakaAvasthas";
 import { evaluateNatalPanchangaDeep } from "../engine/natalPanchangaDeep";
 import { calculateAllLagnas } from "../engine/allLagnas";
+import DashaDrilldownList from "./DashaDrilldownList";
 
 export default function PositionsTable() {
-  const [activeTab, setActiveTab] = useState<"planets" | "lagnas" | "upagrahas" | "panchanga">("planets");
+  const [activeTab, setActiveTab] = useState<"dasha" | "planets" | "lagnas" | "upagrahas" | "panchanga">("planets");
   const [lagnaSystemFilter, setLagnaSystemFilter] = useState<string>("ALL");
   const {
     ephemeris,
@@ -47,6 +48,16 @@ export default function PositionsTable() {
       {/* Tabs */}
       <div className="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
         <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => setActiveTab("dasha")}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              activeTab === "dasha"
+                ? "bg-indigo-500 text-white shadow"
+                : "text-slate-400 hover:text-slate-200 bg-slate-900/50"
+            }`}
+          >
+            Vimshottari Dasha
+          </button>
           <button
             onClick={() => setActiveTab("planets")}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
@@ -94,6 +105,9 @@ export default function PositionsTable() {
           {formatDMS(ephemeris.ayanamshaValue)})
         </div>
       </div>
+
+      {/* Interactive Vimshottari Dasha Drill-Down List */}
+      {activeTab === "dasha" && <DashaDrilldownList />}
 
       {/* Tab 1: Planets Table */}
       {activeTab === "planets" && (

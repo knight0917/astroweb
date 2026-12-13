@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useAstroStore } from "../store/useAstroStore";
 import { RASHIS } from "../engine/constants";
-import { calculateJaiminiKarakas, KarakaCode } from "../engine/jaimini";
+import { calculateJaiminiKarakas } from "../engine/jaimini";
 import { calculateInduLagna, calculateBhagyaBindu } from "../engine/samirTripathiSuite";
 import {
   AspectRay,
@@ -12,10 +12,15 @@ import {
   NORTH_HOUSE_CENTERS,
   SOUTH_RASHI_CENTERS,
 } from "../engine/aspectRays";
+import { calculateVedicEphemeris } from "../engine/ephemeris";
+import { VARGA_DEFINITIONS, type VargaId } from "../engine/shodashavarga";
+import { buildKundliChartScene, VARGA_ORDER, type KundliChartMode } from "../engine/kundliMode";
+import { formatUtcDateToLocalParts, resolveTimezoneOffset } from "../engine/timeUtils";
 import UpagrahaToggleButton from "./UpagrahaToggleButton";
 
 export interface ActiveHoverEntity {
   id: string;
+  aspectPlanetId?: string;
   name: string;
   fullName: string;
   house: number;
@@ -31,12 +36,24 @@ function KundliChart() {
   const [aspectMode, setAspectMode] = useState<"all" | "graha" | "rashi" | "off">("all");
   const [hoveredEntity, setHoveredEntity] = useState<ActiveHoverEntity | null>(null);
   const [showKarakaTable, setShowKarakaTable] = useState(true);
+  const [selectedVarga, setSelectedVarga] = useState<VargaId>("D1");
+  const [isTransitMode, setIsTransitMode] = useState<boolean>(false);
+  const [transitAnchor, setTransitAnchor] = useState<"lagna" | "moon">("lagna");
+  const [includeNatalInTransit, setIncludeNatalInTransit] = useState<boolean>(true);
+  const [transitNow, setTransitNow] = useState<Date>(() => new Date());
+
   const {
     ephemeris,
+    location,
+    ayanamsha,
+    houseSystem,
+    nodeType,
+    currentDate,
     showModernPlanets,
     showUpagrahas,
     selectedEntityId,
     setSelectedEntityId,
+    setActiveVargaId,
     setViewMode,
     chartRotationHouse,
     chartReferenceLagna,
@@ -46,16 +63,100 @@ function KundliChart() {
 
   const rotatedHouse = chartRotationHouse;
   const setRotatedHouse = setChartRotationHouse;
+  const isD1Mode = !isTransitMode && selectedVarga === "D1";
+
+  // Snap back to D1 if the user selects a D1 Special Reference Lagna in the right table
+  useEffect(() => {
+    if (chartReferenceLagna) {
+      setIsTransitMode(false);
+      setSelectedVarga("D1");
+    }
+  }, [chartReferenceLagna]);
+
+  // Refresh live transit clock when DOB/chart updates while viewing transits
+  const openedDobMs = currentDate instanceof Date ? currentDate.getTime() : 0;
+  useEffect(() => {
+    setHoveredEntity(null);
+    if (isTransitMode) {
+      setTransitNow(new Date());
+    }
+  }, [openedDobMs, isTransitMode]);
 
   const jaimini = useMemo(() => calculateJaiminiKarakas(ephemeris), [ephemeris]);
   const induLagna = useMemo(() => calculateInduLagna(ephemeris), [ephemeris]);
   const bhagyaBindu = useMemo(() => calculateBhagyaBindu(ephemeris), [ephemeris]);
 
-  const ascLon = ephemeris.ascendant.siderealLongitude;
-  const ascRashiIndex = Math.floor(ascLon / 30); // 0 = Mesha, ..., 11 = Meena
-  const effectiveAscRashiIndex = (ascRashiIndex + (rotatedHouse - 1)) % 12;
+  const transitEphemeris = useMemo(() => {
+    if (!isTransitMode) return null;
+    return calculateVedicEphemeris(transitNow, location, ayanamsha, houseSystem, nodeType);
+  }, [isTransitMode, transitNow, location, ayanamsha, houseSystem, nodeType]);
 
-  // Helper: map display slot (1..12 in North chart) to the original natal house whose planets it holds
+  const chartMode: KundliChartMode = useMemo(
+    () =>
+      isTransitMode
+        ? { kind: "transit", anchor: transitAnchor, includeNatal: includeNatalInTransit }
+        : { kind: "varga", vargaId: selectedVarga },
+    [isTransitMode, transitAnchor, includeNatalInTransit, selectedVarga]
+  );
+
+  const scene = useMemo(
+    () =>
+      buildKundliChartScene({
+        mode: chartMode,
+        natalEphemeris: ephemeris,
+        transitEphemeris,
+        showUpagrahas,
+        showModernPlanets,
+        jaimini,
+        induLagna,
+        bhagyaBindu,
+      }),
+    [chartMode, ephemeris, transitEphemeris, showUpagrahas, showModernPlanets, jaimini, induLagna, bhagyaBindu]
+  );
+
+  const ascRashiIndex = scene.baseAscRashiIndex;
+  const effectiveAscRashiIndex = (ascRashiIndex + (rotatedHouse - 1)) % 12;
+  const houseOccupants = scene.houseOccupants;
+
+  const activeReferenceLagna = isD1Mode ? chartReferenceLagna : null;
+
+  const tzLabel = useMemo(() => {
+    const offset = resolveTimezoneOffset(location);
+    return `UTC${offset >= 0 ? "+" : ""}${offset}`;
+  }, [location]);
+
+  const openedDobParts = useMemo(() => {
+    const d =
+      currentDate instanceof Date && Number.isFinite(currentDate.getTime())
+        ? currentDate
+        : new Date(ephemeris.utcDate);
+    return formatUtcDateToLocalParts(d, location, "local");
+  }, [currentDate, ephemeris.utcDate, location]);
+
+  const transitNowParts = useMemo(() => {
+    return formatUtcDateToLocalParts(transitNow, location, "local");
+  }, [transitNow, location]);
+
+  const handleSelectVarga = (vId: VargaId) => {
+    setIsTransitMode(false);
+    setSelectedVarga(vId);
+    setActiveVargaId(vId);
+    resetChartRotation();
+    setHoveredEntity(null);
+  };
+
+  const handleToggleTransitMode = () => {
+    setHoveredEntity(null);
+    resetChartRotation();
+    if (!isTransitMode) {
+      setTransitNow(new Date());
+      setIsTransitMode(true);
+    } else {
+      setIsTransitMode(false);
+    }
+  };
+
+  // Helper: map display slot (1..12 in North chart) to the original house whose planets it holds
   const getOriginalHouseForSlot = (slotNum: number) => {
     return ((rotatedHouse - 1 + (slotNum - 1)) % 12) + 1;
   };
@@ -65,7 +166,7 @@ function KundliChart() {
     return ((effectiveAscRashiIndex + (slotNum - 1)) % 12) + 1;
   };
 
-  // Helper: map original natal house to its current visual slot in North Indian chart
+  // Helper: map original house to its current visual slot in North Indian chart
   const slotForOrigHouse = (origHouse: number) => {
     return ((origHouse - rotatedHouse + 12) % 12) + 1;
   };
@@ -79,7 +180,7 @@ function KundliChart() {
     // 1. Graha Drishti (Planetary Aspects)
     if ((aspectMode === "all" || aspectMode === "graha") && hoveredEntity.isPlanet) {
       const grahaRays = calculateGrahaDrishtis(
-        hoveredEntity.id,
+        hoveredEntity.aspectPlanetId || hoveredEntity.id,
         hoveredEntity.fullName,
         hoveredEntity.house,
         hoveredEntity.rashiIndex,
@@ -101,95 +202,6 @@ function KundliChart() {
     return rays;
   }, [hoveredEntity, aspectMode, ascRashiIndex]);
 
-  // Map each house (1..12) to the list of planets in it (memoized)
-  const houseOccupants = useMemo(() => {
-    const map: Record<
-      number,
-      {
-        id: string;
-        symbol: string;
-        name: string;
-        fullName: string;
-        isRetro?: boolean;
-        isUpagraha?: boolean;
-        isSpecialPoint?: boolean;
-        pointType?: "IL" | "BB";
-        tooltip?: string;
-        deg: number;
-        rashiIndex: number;
-        karakaCode?: KarakaCode;
-      }[]
-    > = {};
-    for (let i = 1; i <= 12; i++) map[i] = [];
-
-    // Add planets
-    Object.values(ephemeris.planets).forEach((p) => {
-      if (!showModernPlanets && p.isModernPlanet) return;
-      const karaka = jaimini.planetToKaraka[p.id];
-      const rIdx = Math.floor(p.siderealLongitude / 30);
-      map[p.house].push({
-        id: p.id,
-        symbol: p.symbol,
-        name: p.name.substring(0, 2),
-        fullName: p.name,
-        isRetro: p.isRetrograde,
-        deg: p.siderealLongitude % 30,
-        rashiIndex: rIdx,
-        karakaCode: karaka?.code,
-      });
-    });
-
-    // Add Indu Lagna (IL)
-    if (induLagna && induLagna.induLagnaHouseFromD1) {
-      const rIdx = Math.floor(induLagna.induLagnaLongitude / 30);
-      map[induLagna.induLagnaHouseFromD1].push({
-        id: "indu_lagna",
-        symbol: "💰",
-        name: "IL",
-        fullName: `Indu Lagna (${induLagna.induLagnaRashi.englishName})`,
-        isSpecialPoint: true,
-        pointType: "IL",
-        deg: induLagna.induLagnaLongitude % 30,
-        rashiIndex: rIdx,
-        tooltip: `Indu Lagna (IL - Moon-Ray Wealth): ${induLagna.induLagnaRashi.englishName} ${(induLagna.induLagnaLongitude % 30).toFixed(1)}° (${induLagna.wealthGrade})`,
-      });
-    }
-
-    // Add Bhagya Bindu (BB)
-    if (bhagyaBindu && bhagyaBindu.house) {
-      const rIdx = Math.floor(bhagyaBindu.longitude / 30);
-      map[bhagyaBindu.house].push({
-        id: "bhagya_bindu",
-        symbol: "🎯",
-        name: "BB",
-        fullName: `Bhagya Bindu (${bhagyaBindu.rashi.englishName})`,
-        isSpecialPoint: true,
-        pointType: "BB",
-        deg: bhagyaBindu.longitude % 30,
-        rashiIndex: rIdx,
-        tooltip: `Bhagya Bindu (BB - Fortune Point): ${bhagyaBindu.rashi.englishName} ${(bhagyaBindu.longitude % 30).toFixed(1)}° in House ${bhagyaBindu.house} (${bhagyaBindu.nakshatra})`,
-      });
-    }
-
-    // Add Upagrahas if enabled
-    if (showUpagrahas) {
-      Object.values(ephemeris.upagrahas).forEach((u) => {
-        const rIdx = Math.floor(u.siderealLongitude / 30);
-        map[u.house].push({
-          id: u.id,
-          symbol: "✦",
-          name: u.name.substring(0, 2),
-          fullName: u.name,
-          isUpagraha: true,
-          deg: u.siderealLongitude % 30,
-          rashiIndex: rIdx,
-        });
-      });
-    }
-
-    return map;
-  }, [ephemeris, showModernPlanets, showUpagrahas, jaimini, induLagna, bhagyaBindu]);
-
   // Helper to render planet badges inside house with hover beam triggers
   const renderPlanetList = (houseNum: number) => {
     const list = houseOccupants[houseNum] || [];
@@ -206,7 +218,7 @@ function KundliChart() {
     return (
       <div className="flex flex-wrap gap-1 justify-center items-center w-full max-w-full p-0.5 overflow-visible pointer-events-auto">
         {list.map((p) => {
-          const isSelected = selectedEntityId === p.id;
+          const isSelected = !p.isTransit && selectedEntityId === p.aspectPlanetId;
           const isHovered = hoveredEntity?.id === p.id;
           const isAK = p.karakaCode === "AK";
           const isDK = p.karakaCode === "DK";
@@ -219,6 +231,7 @@ function KundliChart() {
               onMouseEnter={() =>
                 setHoveredEntity({
                   id: p.id,
+                  aspectPlanetId: p.aspectPlanetId,
                   name: p.name,
                   fullName: p.fullName,
                   house: houseNum,
@@ -231,13 +244,15 @@ function KundliChart() {
               onMouseLeave={() => setHoveredEntity(null)}
               onClick={(e) => {
                 e.stopPropagation();
-                setSelectedEntityId(p.id);
+                setSelectedEntityId(p.aspectPlanetId || p.id);
               }}
               className={`${badgeStyle} rounded-md font-extrabold flex items-center gap-1 transition-all hover:scale-110 shadow-sm cursor-pointer ${
                 isHovered
                   ? "bg-amber-400 text-slate-950 ring-2 ring-white scale-105 shadow-lg shadow-amber-500/50"
                   : isSelected
                   ? "bg-amber-500/40 text-amber-200 ring-1 ring-amber-400"
+                  : p.isTransit
+                  ? "bg-cyan-950/90 text-cyan-200 border border-cyan-400/70 hover:border-cyan-300 shadow-cyan-500/15"
                   : isIL
                   ? "bg-gradient-to-r from-amber-600/50 to-yellow-500/50 text-amber-200 border border-amber-400 shadow-amber-500/20 font-black"
                   : isBB
@@ -248,11 +263,15 @@ function KundliChart() {
                   ? "bg-gradient-to-r from-pink-500/30 to-rose-500/30 text-pink-200 border border-pink-400/80"
                   : p.isUpagraha
                   ? "bg-purple-950/90 text-purple-200 border border-purple-600/60 hover:border-purple-400"
+                  : p.isVargottama
+                  ? "bg-amber-950/80 text-amber-200 border border-amber-400/80 shadow-amber-500/15"
                   : "bg-slate-800/95 text-amber-200 border border-slate-700 hover:border-amber-400/60"
               }`}
               title={p.tooltip || (p.karakaCode ? `${p.fullName}: ${jaimini.planetToKaraka[p.id]?.name} (${p.karakaCode})` : p.fullName)}
             >
+              {p.isTransit && <span className="text-[7px] font-black text-cyan-400">T·</span>}
               <span>{p.name}</span>
+              {p.isVargottama && <span className="text-[7.5px] text-amber-300" title="Vargottama">★</span>}
               {p.isRetro && <span className="text-[7.5px] text-red-400 font-extrabold">R</span>}
               <span className="text-[7.5px] opacity-75 font-mono">{Math.floor(p.deg)}°</span>
               {p.karakaCode && (
@@ -297,10 +316,19 @@ function KundliChart() {
         <div className="flex items-center gap-2">
           <span className="text-base text-amber-400 animate-spin-slow">☸</span>
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="font-extrabold text-slate-200 text-sm block leading-none">
                 Interactive Kundli Chart
               </span>
+              {isTransitMode ? (
+                <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-[9.5px] font-black tracking-wider uppercase">
+                  Live Transit (Gochar)
+                </span>
+              ) : selectedVarga !== "D1" ? (
+                <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 border border-indigo-500/40 text-[9.5px] font-black tracking-wider uppercase">
+                  {selectedVarga} · {VARGA_DEFINITIONS[selectedVarga].name}
+                </span>
+              ) : null}
               {rotatedHouse !== 1 && (
                 <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9.5px] font-black tracking-wider uppercase animate-pulse">
                   Rotated (H{rotatedHouse})
@@ -387,8 +415,175 @@ function KundliChart() {
           </div>
 
           <UpagrahaToggleButton />
+
+          {/* Shodashavarga (D1-D60) Switcher + Current Transit Toggle */}
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <select
+              aria-label="Select Shodashavarga Divisional Chart"
+              value={isTransitMode ? "__transit__" : selectedVarga}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === "__transit__") {
+                  if (!isTransitMode) handleToggleTransitMode();
+                } else {
+                  handleSelectVarga(val as VargaId);
+                }
+              }}
+              title="Open any Shodashavarga chart (D1-D60) based on the opened DOB"
+              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer outline-none transition-all ${
+                !isTransitMode && selectedVarga !== "D1"
+                  ? "bg-indigo-500/20 border-indigo-400/70 text-indigo-200 shadow-sm"
+                  : "bg-slate-900 border-slate-700 hover:border-amber-400/70 text-slate-200"
+              }`}
+            >
+              {VARGA_ORDER.map((vId) => (
+                <option key={vId} value={vId} className="bg-slate-950 text-slate-100">
+                  {vId} · {VARGA_DEFINITIONS[vId].name}
+                </option>
+              ))}
+              {isTransitMode && (
+                <option value="__transit__" className="bg-slate-950 text-cyan-300">
+                  Gochar · Live Transit
+                </option>
+              )}
+            </select>
+
+            <button
+              type="button"
+              onClick={handleToggleTransitMode}
+              title="Show live Current Transit (Gochar) chart evaluated against the opened DOB"
+              className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                isTransitMode
+                  ? "bg-cyan-500 text-slate-950 border-cyan-300 font-black shadow-md shadow-cyan-500/25"
+                  : "bg-slate-900 text-cyan-300 border-cyan-500/40 hover:bg-cyan-500/15 hover:border-cyan-400"
+              }`}
+            >
+              <span>🌐</span>
+              <span>{isTransitMode ? "Transit ON" : "Live Transit"}</span>
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Live Transit / Shodashavarga Mode Control Strip */}
+      {isTransitMode && scene.gocharSummary && (
+        <div className="w-full max-w-[840px] mb-2 px-3 py-2 rounded-xl bg-cyan-950/25 border border-cyan-500/35 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="font-bold text-cyan-300">
+              Transit ({transitNowParts.formattedDate}, {transitNowParts.timeStr.slice(0, 5)} {tzLabel})
+            </span>
+            <button
+              type="button"
+              onClick={() => setTransitNow(new Date())}
+              title="Refresh live sky positions to current time"
+              className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-cyan-300 hover:border-cyan-400 text-[10px] font-bold cursor-pointer"
+            >
+              ↻ Refresh
+            </button>
+            <span className="text-slate-500 hidden sm:inline">|</span>
+            <span className="text-slate-300 truncate">
+              DOB: <strong className="text-amber-300">{openedDobParts.formattedDate}</strong>
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-700 text-[10px] font-semibold text-amber-200 truncate">
+              {scene.gocharSummary.sadeSati.statusTitle}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex bg-slate-900 p-0.5 rounded-lg border border-slate-800 text-[10px] font-bold">
+              <button
+                type="button"
+                onClick={() => {
+                  setTransitAnchor("lagna");
+                  resetChartRotation();
+                }}
+                className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                  transitAnchor === "lagna" ? "bg-cyan-500 text-slate-950 font-black" : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                vs Lagna
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTransitAnchor("moon");
+                  resetChartRotation();
+                }}
+                className={`px-2 py-0.5 rounded cursor-pointer transition-colors ${
+                  transitAnchor === "moon" ? "bg-cyan-500 text-slate-950 font-black" : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                vs Moon
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIncludeNatalInTransit((v) => !v)}
+              className={`px-2 py-0.5 rounded-lg border text-[10px] font-bold cursor-pointer transition-colors ${
+                includeNatalInTransit
+                  ? "bg-amber-500/20 border-amber-500/40 text-amber-200"
+                  : "bg-slate-900 border-slate-700 text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              {includeNatalInTransit ? "Natal + Transit" : "Transit Only"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setViewMode("gochar")}
+              className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-cyan-400 text-cyan-300 text-[10px] font-bold cursor-pointer"
+            >
+              Full Gochar ↗
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsTransitMode(false)}
+              className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-400 text-slate-300 text-[10px] font-bold cursor-pointer"
+            >
+              Exit
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!isTransitMode && selectedVarga !== "D1" && scene.vargaMeta && (
+        <div className="w-full max-w-[840px] mb-2 px-3 py-2 rounded-xl bg-indigo-950/25 border border-indigo-500/35 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="font-bold text-indigo-200">
+              {scene.vargaMeta.id} — {scene.vargaMeta.name}
+            </span>
+            <span className="text-slate-400 text-[10px] truncate">
+              {scene.vargaMeta.significance}
+            </span>
+            {scene.vargottamaPlanets.length > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[10px] font-semibold">
+                ★ Vargottama: {scene.vargottamaPlanets.join(", ")}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveVargaId(selectedVarga);
+                setViewMode("shodashavarga");
+              }}
+              className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-400 text-amber-300 text-[10px] font-bold cursor-pointer"
+            >
+              Full {selectedVarga} View ↗
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectVarga("D1")}
+              className="px-2 py-0.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-400 text-slate-300 text-[10px] font-bold cursor-pointer"
+            >
+              Back to D1
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 1–12 Quick House Rotation Selector Pill Bar */}
       <div className="w-full max-w-[840px] mb-2 p-1.5 bg-slate-950/90 rounded-xl border border-slate-800 flex items-center justify-between gap-1 overflow-x-auto custom-scrollbar min-w-0">
@@ -421,7 +616,7 @@ function KundliChart() {
           })}
         </div>
 
-        {(rotatedHouse !== 1 || chartReferenceLagna) && (
+        {(rotatedHouse !== 1 || activeReferenceLagna) && (
           <button
             onClick={() => resetChartRotation()}
             className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-black text-[10px] transition-all shadow-sm flex items-center gap-1 shrink-0 cursor-pointer ml-1"
@@ -434,16 +629,16 @@ function KundliChart() {
       </div>
 
       {/* Derived / Reference Lagna Active Alert Banner */}
-      {(rotatedHouse !== 1 || chartReferenceLagna) && (
+      {(rotatedHouse !== 1 || activeReferenceLagna) && (
         <div className="w-full max-w-[840px] mb-2.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-transparent border border-amber-500/40 flex items-center justify-between gap-2 text-xs animate-in fade-in duration-150">
           <div className="flex items-center gap-2 truncate">
             <span className="text-amber-400 text-sm">🔄</span>
             <span className="font-semibold text-slate-200 truncate">
-              {chartReferenceLagna ? (
+              {activeReferenceLagna ? (
                 <>
                   Chart Rotated to:{" "}
                   <strong className="text-amber-300 font-extrabold">
-                    {chartReferenceLagna.name}
+                    {activeReferenceLagna.name}
                   </strong>{" "}
                   ({RASHIS[effectiveAscRashiIndex].englishName} &bull; House {rotatedHouse} as H1)
                 </>
@@ -462,18 +657,24 @@ function KundliChart() {
             onClick={() => resetChartRotation()}
             className="text-[11px] font-bold text-amber-300 hover:text-amber-200 underline underline-offset-2 shrink-0 cursor-pointer"
           >
-            Reset to Natal Lagna
+            Reset to Lagna
           </button>
         </div>
       )}
 
       {/* Lagna & Special Points Banner */}
       <div className="w-full max-w-[840px] mb-3 flex flex-col gap-1.5 px-3 py-2 bg-slate-900/80 rounded-xl border border-slate-800 text-xs shadow-inner">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
+        <div className="flex items-center justify-between flex-wrap gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-amber-400 font-bold">
-              {chartReferenceLagna
-                ? `${chartReferenceLagna.name}:`
+              {isTransitMode
+                ? transitAnchor === "moon"
+                  ? "Chandra Gochar H1:"
+                  : "Gochar H1 (Natal Lagna):"
+                : selectedVarga !== "D1"
+                ? `${selectedVarga} Lagna:`
+                : activeReferenceLagna
+                ? `${activeReferenceLagna.name}:`
                 : rotatedHouse === 1
                 ? "Lagna:"
                 : `Derived Lagna (H${rotatedHouse}):`}
@@ -481,44 +682,86 @@ function KundliChart() {
             <span className="font-extrabold text-slate-100">
               {RASHIS[effectiveAscRashiIndex].englishName} ({RASHIS[effectiveAscRashiIndex].sanskritName})
             </span>
-            <span className="font-mono text-amber-300 text-[11px]">
-              {(ephemeris.ascendant.siderealLongitude % 30).toFixed(2)}°
-            </span>
-            {(rotatedHouse !== 1 || chartReferenceLagna) && (
+            {scene.baseLagnaDeg !== null && (
+              <span className="font-mono text-amber-300 text-[11px]">
+                {scene.baseLagnaDeg.toFixed(2)}°
+              </span>
+            )}
+            {(rotatedHouse !== 1 || activeReferenceLagna) && (
               <span className="text-[10px] text-slate-400">
-                (Natal Lagna: {ephemeris.ascendant.rashi.englishName})
+                (Base: {RASHIS[ascRashiIndex].englishName})
               </span>
             )}
           </div>
-          <div className="text-[11px] text-slate-400 font-mono">
-            Nakshatra:{" "}
-            <span className="text-slate-200 font-semibold">
-              {ephemeris.ascendant.nakshatra.sanskritName}
-            </span>
-          </div>
+          {scene.baseNakshatraName ? (
+            <div className="text-[11px] text-slate-400 font-mono">
+              Nakshatra:{" "}
+              <span className="text-slate-200 font-semibold">
+                {scene.baseNakshatraName}
+              </span>
+            </div>
+          ) : (
+            <div className="text-[11px] text-slate-400 font-mono">
+              Division: <span className="text-indigo-300 font-semibold">{selectedVarga}</span>
+            </div>
+          )}
         </div>
 
-        {/* Indu Lagna (IL) & Bhagya Bindu (BB) Quick Indicators */}
-        <div className="flex items-center justify-between pt-1 border-t border-slate-800/80 text-[11px] flex-wrap gap-1">
-          <div className="flex items-center gap-1.5" title={induLagna?.wealthVerdict}>
-            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/50 font-black text-[9.5px]">
-              IL
+        {/* Bottom Sub-Banner: Indu Lagna / Bhagya Bindu in D1, Legend in Transit, Deity/Category in Vargas */}
+        {isTransitMode ? (
+          <div className="flex items-center justify-between pt-1 border-t border-slate-800/80 text-[11px] flex-wrap gap-2">
+            <div className="flex items-center gap-3">
+              {includeNatalInTransit && (
+                <span className="flex items-center gap-1.5 text-amber-200 font-semibold">
+                  <span className="h-2.5 w-2.5 rounded bg-slate-800 border border-amber-400 inline-block" />
+                  Natal ({openedDobParts.formattedDate})
+                </span>
+              )}
+              <span className="flex items-center gap-1.5 text-cyan-200 font-semibold">
+                <span className="h-2.5 w-2.5 rounded bg-cyan-950 border border-cyan-400 inline-block" />
+                Live Transit (T·)
+              </span>
+            </div>
+            {scene.gocharSummary && (
+              <span className="text-[10.5px] font-mono text-slate-300">
+                Guru in H{scene.gocharSummary.guruHouseFromMoon} from Moon ·{" "}
+                <span className={scene.gocharSummary.guruGocharAuspicious ? "text-emerald-300" : "text-slate-400"}>
+                  {scene.gocharSummary.guruGocharAuspicious ? "Favorable" : "Neutral/Mixed"}
+                </span>
+              </span>
+            )}
+          </div>
+        ) : selectedVarga !== "D1" && scene.vargaMeta ? (
+          <div className="flex items-center justify-between pt-1 border-t border-slate-800/80 text-[11px] flex-wrap gap-2">
+            <span className="text-slate-300">
+              Category: <strong className="text-indigo-300">{scene.vargaMeta.category}</strong> · {scene.vargaMeta.sanskritName}
             </span>
-            <span className="text-slate-300 font-semibold">Indu Lagna:</span>
-            <span className="text-amber-200 font-bold font-mono">
-              {induLagna?.induLagnaRashi.englishName} (H{induLagna?.induLagnaHouseFromD1})
+            <span className="text-slate-400 text-[10px]">
+              Deities: {scene.vargaMeta.deityGroup}
             </span>
           </div>
-          <div className="flex items-center gap-1.5" title={bhagyaBindu?.significance}>
-            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 font-black text-[9.5px]">
-              BB
-            </span>
-            <span className="text-slate-300 font-semibold">Bhagya Bindu:</span>
-            <span className="text-emerald-200 font-bold font-mono">
-              {bhagyaBindu?.rashi.englishName} (H{bhagyaBindu?.house})
-            </span>
+        ) : (
+          <div className="flex items-center justify-between pt-1 border-t border-slate-800/80 text-[11px] flex-wrap gap-1">
+            <div className="flex items-center gap-1.5" title={induLagna?.wealthVerdict}>
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/50 font-black text-[9.5px]">
+                IL
+              </span>
+              <span className="text-slate-300 font-semibold">Indu Lagna:</span>
+              <span className="text-amber-200 font-bold font-mono">
+                {induLagna?.induLagnaRashi.englishName} (H{induLagna?.induLagnaHouseFromD1})
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5" title={bhagyaBindu?.significance}>
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 font-black text-[9.5px]">
+                BB
+              </span>
+              <span className="text-slate-300 font-semibold">Bhagya Bindu:</span>
+              <span className="text-emerald-200 font-bold font-mono">
+                {bhagyaBindu?.rashi.englishName} (H{bhagyaBindu?.house})
+              </span>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Chart & Side Aspect Inspector Layout */}
@@ -628,15 +871,19 @@ function KundliChart() {
                   x="200"
                   y="38"
                   textAnchor="middle"
-                  fill={rotatedHouse === 1 && !chartReferenceLagna ? "#10b981" : "#f59e0b"}
-                  fontSize={chartReferenceLagna ? "7.5" : rotatedHouse === 1 ? "9" : "8"}
+                  fill={rotatedHouse === 1 && !activeReferenceLagna ? "#10b981" : "#f59e0b"}
+                  fontSize={activeReferenceLagna ? "7.5" : rotatedHouse === 1 ? "9" : "8"}
                   fontWeight="900"
                   letterSpacing="1"
                 >
-                  {chartReferenceLagna
-                    ? `${(chartReferenceLagna.code || chartReferenceLagna.name).toUpperCase().substring(0, 10)} LAGNA`
+                  {activeReferenceLagna
+                    ? `${(activeReferenceLagna.code || activeReferenceLagna.name).toUpperCase().substring(0, 10)} LAGNA`
                     : rotatedHouse === 1
-                    ? "LAGNA"
+                    ? isTransitMode
+                      ? "GOCHAR H1"
+                      : selectedVarga === "D1"
+                      ? "LAGNA"
+                      : `${selectedVarga} LAGNA`
                     : `H1 (FROM H${rotatedHouse})`}
                 </text>
                 <foreignObject x="110" y="42" width="180" height="120" className="overflow-visible pointer-events-none">
@@ -831,10 +1078,14 @@ function KundliChart() {
                         <span className="text-slate-400 font-semibold">{rashi.sanskritName}</span>
                         {isLagna && (
                           <span className="text-[8.5px] font-extrabold px-1 bg-emerald-500 text-slate-950 rounded">
-                            {chartReferenceLagna
-                              ? (chartReferenceLagna.code || chartReferenceLagna.name).toUpperCase().substring(0, 8)
+                            {activeReferenceLagna
+                              ? (activeReferenceLagna.code || activeReferenceLagna.name).toUpperCase().substring(0, 8)
                               : rotatedHouse === 1
-                              ? "LAGNA"
+                              ? isTransitMode
+                                ? "GOCHAR H1"
+                                : selectedVarga === "D1"
+                                ? "LAGNA"
+                                : `${selectedVarga} LAG`
                               : "DERIVED H1"}
                           </span>
                         )}
@@ -851,15 +1102,19 @@ function KundliChart() {
 
                 {/* Hollow Center */}
                 <div className="col-start-2 col-span-2 row-start-2 row-span-2 border border-slate-800 bg-slate-950/80 flex flex-col items-center justify-center text-center p-2">
-                  <span className="text-xs font-bold text-slate-200">Rashi Kundli</span>
+                  <span className="text-xs font-bold text-slate-200">{scene.chartCenterTitle}</span>
                   <span className="text-[10px] text-slate-400 font-mono mt-0.5">
-                    {chartReferenceLagna
-                      ? `${chartReferenceLagna.name} View (${RASHIS[effectiveAscRashiIndex].englishName})`
+                    {activeReferenceLagna
+                      ? `${activeReferenceLagna.name} View (${RASHIS[effectiveAscRashiIndex].englishName})`
                       : rotatedHouse === 1
-                      ? "Natal Lagna View"
+                      ? isTransitMode
+                        ? `${transitAnchor === "moon" ? "Natal Moon" : "Natal Lagna"} Anchor`
+                        : selectedVarga === "D1"
+                        ? "Natal Lagna View"
+                        : `${selectedVarga} Lagna View`
                       : `Derived from H${rotatedHouse} (${RASHIS[effectiveAscRashiIndex].englishName})`}
                   </span>
-                  {(rotatedHouse !== 1 || chartReferenceLagna) && (
+                  {(rotatedHouse !== 1 || activeReferenceLagna) && (
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
