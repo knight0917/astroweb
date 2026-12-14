@@ -8,7 +8,6 @@ import { AyanamshaType, HouseSystem, NodeType, GeoLocation } from "../engine/typ
 import { PlaceAutocompleteInput } from "./PlaceAutocompleteInput";
 import BirthDetailsModal from "./BirthDetailsModal";
 import VoiceLauncherModal from "./VoiceLauncherModal";
-import UpagrahaToggleButton from "./UpagrahaToggleButton";
 
 export default function HeaderNav() {
   const [mounted, setMounted] = useState(false);
@@ -358,19 +357,6 @@ export default function HeaderNav() {
     })).filter((group) => group.items.length > 0);
   }, [ALL_MODULES, drawerSearchQuery]);
 
-  // Find currently active module metadata
-  const currentModule = useMemo(() => {
-    for (const group of ALL_MODULES) {
-      const match = group.items.find((i) => i.mode === viewMode);
-      if (match) return match;
-    }
-    return {
-      mode: "kundli-north" as ViewMode,
-      label: "Traditional Kundli",
-      desc: "",
-    };
-  }, [viewMode]);
-
   return (
     <header className="glass-panel sticky top-0 z-40 px-2 sm:px-4 md:px-6 py-2 md:py-2.5 border-b border-slate-800 shadow-xl bg-slate-950/90 backdrop-blur-xl w-full max-w-full min-w-0">
       <div className="w-full max-w-full min-w-0 flex items-center justify-between gap-1.5 sm:gap-2 md:gap-4">
@@ -417,19 +403,6 @@ export default function HeaderNav() {
               </p>
             </div>
           </div>
-
-          {/* Active Module Indicator Chip */}
-          <button
-            onClick={() => setShowMenuDrawer(true)}
-            className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-850 border border-slate-800 hover:border-amber-500/50 text-slate-200 transition-all cursor-pointer text-xs"
-            title="Click to Switch Module"
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-sm shadow-amber-400/80" />
-            <span className="font-bold text-slate-100 text-[11px] md:text-xs">
-              {currentModule.label}
-            </span>
-            <span className="text-[9px] text-slate-500 font-bold ml-0.5">▼</span>
-          </button>
         </div>
 
         {/* Center: Universal Quick Search Trigger Bar (Elevated Radiant Celestial Design) */}
@@ -477,7 +450,7 @@ export default function HeaderNav() {
           </button>
         </div>
 
-        {/* Right: Location Chip & Settings */}
+        {/* Right: Quick Actions & Settings */}
         <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2 text-xs flex-shrink-0">
           {/* Life Report Button (For non-astrologers & quick life reading) */}
           <button
@@ -495,26 +468,6 @@ export default function HeaderNav() {
             <span className="hidden xl:inline text-[8.5px] font-extrabold uppercase px-1 py-0.2 rounded bg-amber-500/30 text-amber-200 group-hover:bg-slate-900 group-hover:text-amber-300">
               PDF
             </span>
-          </button>
-
-          {/* Location Trigger Chip */}
-          <button
-            onClick={() => setShowLocationModal(true)}
-            className="flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-1.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 hover:border-amber-500/50 text-slate-200 font-semibold transition-all shadow-sm cursor-pointer flex-shrink-0"
-            title="Edit Observer Location & GPS"
-          >
-            <svg className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-              <circle cx="12" cy="10" r="3" />
-            </svg>
-            <div className="text-left">
-              <span className="font-bold text-[10px] sm:text-[11px] md:text-xs block max-w-[55px] sm:max-w-[90px] md:max-w-[120px] truncate text-slate-100">
-                {location.cityName}
-              </span>
-              <span className="text-[8.5px] text-slate-400 font-mono hidden sm:block">
-                {formatLat(location.latitude)}, {formatLon(location.longitude)}
-              </span>
-            </div>
           </button>
 
           {/* Desktop Direct Settings Dropdowns (xl+ for ample breathing room) */}
@@ -538,8 +491,6 @@ export default function HeaderNav() {
               <option value="Mean">Mean Node</option>
               <option value="True">True Node</option>
             </select>
-
-            <UpagrahaToggleButton compact />
           </div>
 
           {/* PC Voice Wake Launcher Button (Desktop/Tablet header quick access) */}
@@ -1044,6 +995,25 @@ export default function HeaderNav() {
                     className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
                   />
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSettingsDrawer(false);
+                    setShowLocationModal(true);
+                  }}
+                  className="w-full flex items-center justify-between p-2.5 rounded-xl bg-slate-900/80 hover:bg-slate-800 border border-slate-800 hover:border-amber-500/40 text-left transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0 pr-2">
+                    <span className="font-bold text-xs text-slate-200 block">
+                      Observer Location &amp; GPS
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono block truncate">
+                      {location.cityName} · {formatLat(location.latitude)}, {formatLon(location.longitude)}
+                    </span>
+                  </div>
+                  <span className="text-xs text-amber-400 font-bold shrink-0">Edit →</span>
+                </button>
 
                 <button
                   type="button"

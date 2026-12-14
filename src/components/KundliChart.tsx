@@ -312,36 +312,7 @@ function KundliChart() {
   return (
     <div className="glass-panel p-3.5 sm:p-5 rounded-2xl border border-slate-800 shadow-2xl flex flex-col items-center w-full max-w-full min-w-0">
       {/* Header controls */}
-      <div className="w-full flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-2.5 text-xs">
-        <div className="flex items-center gap-2">
-          <span className="text-base text-amber-400 animate-spin-slow">☸</span>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-extrabold text-slate-200 text-sm block leading-none">
-                Interactive Kundli Chart
-              </span>
-              {isTransitMode ? (
-                <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-[9.5px] font-black tracking-wider uppercase">
-                  Live Transit (Gochar)
-                </span>
-              ) : selectedVarga !== "D1" ? (
-                <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-200 border border-indigo-500/40 text-[9.5px] font-black tracking-wider uppercase">
-                  {selectedVarga} · {VARGA_DEFINITIONS[selectedVarga].name}
-                </span>
-              ) : null}
-              {rotatedHouse !== 1 && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[9.5px] font-black tracking-wider uppercase animate-pulse">
-                  Rotated (H{rotatedHouse})
-                </span>
-              )}
-            </div>
-            <span className="text-[10px] text-slate-400 font-semibold">
-              Click any house to rotate chart view (Bhavat Bhavam) • Hover planet for Drishti beams
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
+      <div className="w-full max-w-[840px] flex items-center justify-start gap-2 flex-wrap mb-2.5 text-xs">
           {/* Aspect Mode Selector */}
           <div className="flex bg-slate-900/90 p-0.5 rounded-xl border border-slate-800 text-[10.5px] font-bold">
             <button
@@ -462,7 +433,6 @@ function KundliChart() {
               <span>{isTransitMode ? "Transit ON" : "Live Transit"}</span>
             </button>
           </div>
-        </div>
       </div>
 
       {/* Live Transit / Shodashavarga Mode Control Strip */}
