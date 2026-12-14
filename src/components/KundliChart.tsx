@@ -294,21 +294,6 @@ function KundliChart() {
     );
   };
 
-  const HOUSE_SIGNIFICANCES: { h: number; title: string; desc: string }[] = [
-    { h: 1, title: "Lagna / Tanu", desc: "Self, Physical Body & Life Path" },
-    { h: 2, title: "Dhana / Family", desc: "Wealth, Accumulated Assets & Speech" },
-    { h: 3, title: "Sahaja / Courage", desc: "Siblings, Initiative & Skills" },
-    { h: 4, title: "Sukha / Mother", desc: "Home, Mind, Peace & Vehicles" },
-    { h: 5, title: "Putra / Buddhi", desc: "Children, Intellect & Creativity" },
-    { h: 6, title: "Satru / Health", desc: "Debts, Litigation, Enemies & Service" },
-    { h: 7, title: "Kalatra / Spouse", desc: "Marriage, Business & Partners" },
-    { h: 8, title: "Randhra / Longevity", desc: "Transformation & Hidden Assets" },
-    { h: 9, title: "Bhagya / Dharma", desc: "Fortune, Guru, Father & Wisdom" },
-    { h: 10, title: "Karma / Career", desc: "Profession, Authority & Status" },
-    { h: 11, title: "Labha / Gains", desc: "Income, Desires, Cash Flow & Network" },
-    { h: 12, title: "Vyaya / Moksha", desc: "Expenses, Foreign Lands & Liberation" },
-  ];
-
   return (
     <div className="glass-panel p-3.5 sm:p-5 rounded-2xl border border-slate-800 shadow-2xl flex flex-col items-center w-full max-w-full min-w-0">
       {/* Header controls */}
@@ -554,49 +539,6 @@ function KundliChart() {
           </div>
         </div>
       )}
-
-      {/* 1–12 Quick House Rotation Selector Pill Bar */}
-      <div className="w-full max-w-[840px] mb-2 p-1.5 bg-slate-950/90 rounded-xl border border-slate-800 flex items-center justify-between gap-1 overflow-x-auto custom-scrollbar min-w-0">
-        <div className="flex items-center gap-1 min-w-max">
-          <span className="text-[10px] font-extrabold text-amber-400 uppercase tracking-wider px-1.5 flex items-center gap-1">
-            <span>🔄</span>
-            <span>View As H1:</span>
-          </span>
-          {HOUSE_SIGNIFICANCES.map((item) => {
-            const isSelected = rotatedHouse === item.h;
-            const rIdx = (ascRashiIndex + (item.h - 1)) % 12;
-            const rName = RASHIS[rIdx].englishName.substring(0, 3);
-            return (
-              <button
-                key={item.h}
-                onClick={() => setRotatedHouse(item.h)}
-                className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-all flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                  isSelected
-                    ? "bg-amber-500 text-slate-950 font-black shadow-md shadow-amber-500/30 ring-1 ring-amber-300"
-                    : "bg-slate-900/90 text-slate-300 hover:bg-slate-800 hover:text-white border border-slate-800"
-                }`}
-                title={`${item.title}: ${item.desc} (${RASHIS[rIdx].englishName})`}
-              >
-                <span>H{item.h}</span>
-                <span className={`text-[8.5px] font-mono ${isSelected ? "text-slate-950/80 font-black" : "text-amber-400/80"}`}>
-                  {rName}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {(rotatedHouse !== 1 || activeReferenceLagna) && (
-          <button
-            onClick={() => resetChartRotation()}
-            className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-black text-[10px] transition-all shadow-sm flex items-center gap-1 shrink-0 cursor-pointer ml-1"
-            title="Reset chart back to Natal 1st House (Lagna)"
-          >
-            <span>↺</span>
-            <span>Reset</span>
-          </button>
-        )}
-      </div>
 
       {/* Derived / Reference Lagna Active Alert Banner */}
       {(rotatedHouse !== 1 || activeReferenceLagna) && (
