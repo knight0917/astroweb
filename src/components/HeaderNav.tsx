@@ -4,10 +4,11 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useAstroStore, ViewMode } from "../store/useAstroStore";
 import { POPULAR_CITIES } from "../engine/constants";
-import { AyanamshaType, HouseSystem, NodeType, GeoLocation } from "../engine/types";
+import { AyanamshaType, HouseSystem, GeoLocation } from "../engine/types";
 import { PlaceAutocompleteInput } from "./PlaceAutocompleteInput";
 import BirthDetailsModal from "./BirthDetailsModal";
 import VoiceLauncherModal from "./VoiceLauncherModal";
+import { snapToLiveNow } from "../lib/liveNow";
 
 export default function HeaderNav() {
   const [mounted, setMounted] = useState(false);
@@ -68,6 +69,8 @@ export default function HeaderNav() {
     setShowUpagrahas,
     viewMode,
     setViewMode,
+    isLive,
+    resetToLiveTransit,
   } = useAstroStore();
 
   // Sync state when location modal opens
@@ -450,6 +453,22 @@ export default function HeaderNav() {
           </button>
         </div>
 
+        {/* Live Now Quick Trigger (next to Search Bar) */}
+        <button
+          type="button"
+          onClick={() => snapToLiveNow(setLocation, resetToLiveTransit)}
+          className={`px-2 sm:px-2.5 md:px-3 py-1.5 font-bold text-[11px] sm:text-xs rounded-xl shadow transition-all active:scale-95 cursor-pointer flex items-center gap-1 sm:gap-1.5 flex-shrink-0 ${
+            isLive
+              ? "bg-emerald-500 text-slate-950 ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-950 shadow-emerald-500/30"
+              : "bg-emerald-600 hover:bg-emerald-500 text-slate-950"
+          }`}
+          title={isLive ? "Tracking Live Real-Time Ephemeris" : "Snap to current live moment and your current location"}
+        >
+          <span className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full inline-block ${isLive ? "bg-slate-950 animate-ping" : "bg-slate-950 animate-pulse"}`} />
+          <span className="hidden sm:inline whitespace-nowrap">{isLive ? "LIVE" : "LIVE NOW"}</span>
+          <span className="sm:hidden">{isLive ? "LIVE" : "NOW"}</span>
+        </button>
+
         {/* Right: Quick Actions & Settings */}
         <div className="flex items-center gap-1 sm:gap-1.5 md:gap-2 text-xs flex-shrink-0">
           {/* Life Report Button (For non-astrologers & quick life reading) */}
@@ -469,29 +488,6 @@ export default function HeaderNav() {
               PDF
             </span>
           </button>
-
-          {/* Desktop Direct Settings Dropdowns (xl+ for ample breathing room) */}
-          <div className="hidden xl:flex items-center gap-1.5">
-            <select
-              value={ayanamsha}
-              onChange={(e) => setAyanamsha(e.target.value as AyanamshaType)}
-              className="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-amber-500 font-medium"
-            >
-              <option value="Lahiri">Lahiri</option>
-              <option value="KP">KP</option>
-              <option value="Raman">Raman</option>
-              <option value="Tropical">Tropical</option>
-            </select>
-
-            <select
-              value={nodeType}
-              onChange={(e) => setNodeType(e.target.value as NodeType)}
-              className="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-amber-500 font-medium"
-            >
-              <option value="Mean">Mean Node</option>
-              <option value="True">True Node</option>
-            </select>
-          </div>
 
           {/* PC Voice Wake Launcher Button (Desktop/Tablet header quick access) */}
           <button

@@ -10,6 +10,7 @@ import { PlaceAutocompleteInput } from "./PlaceAutocompleteInput";
 import { isCachedDobMatch } from "../lib/dobCache";
 import { CachedDobChips } from "./CachedDobChips";
 import EditChartModal from "./EditChartModal";
+import { snapToLiveNow } from "../lib/liveNow";
 import {
   civilPartsToUtcDate,
   formatUtcDateToLocalParts,
@@ -50,7 +51,7 @@ export default function TimeTravelSlider() {
 
   const [mounted, setMounted] = useState(false);
   const animRef = useRef<number | null>(null);
-  const [timeMode, setTimeMode] = useState<"local" | "utc">("local");
+  const timeMode: "local" | "utc" = "local";
   const [isEditing, setIsEditing] = useState(false);
   const [showPickerModal, setShowPickerModal] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState(false);
@@ -216,93 +217,7 @@ export default function TimeTravelSlider() {
   // Master LIVE NOW handler: snaps to current Date, Time, and Local Place
   const handleLiveNow = () => {
     setIsEditing(false);
-    const now = new Date();
-
-    // 1. Immediately reset date and active profile
-    resetToLiveTransit();
-
-    // 2. Resolve user's live location via browser GPS / timezone
-    if (typeof navigator !== "undefined" && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const lat = pos.coords.latitude;
-          const lon = pos.coords.longitude;
-          const elev = pos.coords.altitude || 0;
-          const tz = -now.getTimezoneOffset() / 60;
-
-          let resolvedCity = "Current Location";
-          let resolvedCountry = "Device GPS";
-
-          try {
-            const res = await fetch(
-              `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`
-            );
-            if (res.ok) {
-              const data = await res.json();
-              resolvedCity = data.city || data.locality || data.principalSubdivision || "Current Location";
-              resolvedCountry = data.countryName || "Local";
-            }
-          } catch (_) {}
-
-          const liveLoc: GeoLocation = {
-            cityName: resolvedCity,
-            country: resolvedCountry,
-            latitude: lat,
-            longitude: lon,
-            elevation: elev,
-            timezoneOffsetHours: tz,
-          };
-
-          setLocation(liveLoc);
-          resetToLiveTransit(liveLoc);
-        },
-        () => {
-          // If GPS is denied or unavailable, resolve based on browser timezone
-          const tz = -now.getTimezoneOffset() / 60;
-          const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-          const tzCity = tzName ? tzName.split("/").pop()?.replace(/_/g, " ") || "Current City" : "Local";
-
-          const matched = POPULAR_CITIES.find(
-            (c) => Math.abs(resolveTimezoneOffset(c) - tz) < 0.1
-          ) || POPULAR_CITIES[0];
-
-          const fallbackLoc: GeoLocation = {
-            cityName: tzCity,
-            country: matched.country || "Local Timezone",
-            latitude: matched.latitude,
-            longitude: matched.longitude,
-            elevation: matched.elevation || 0,
-            timezoneOffsetHours: tz,
-            ianaTimezone: tzName || matched.ianaTimezone,
-          };
-
-          setLocation(fallbackLoc);
-          resetToLiveTransit(fallbackLoc);
-        },
-        { enableHighAccuracy: true, timeout: 6000 }
-      );
-    } else {
-      const tz = -now.getTimezoneOffset() / 60;
-      const tzName = Intl.DateTimeFormat().resolvedOptions().timeZone || "";
-      const tzCity = tzName ? tzName.split("/").pop()?.replace(/_/g, " ") || "Current City" : "Local";
-
-      const matched = POPULAR_CITIES.find(
-        (c) => Math.abs(resolveTimezoneOffset(c) - tz) < 0.1
-      ) || POPULAR_CITIES[0];
-
-      const fallbackLoc: GeoLocation = {
-        cityName: tzCity,
-        country: matched.country || "Local Timezone",
-        latitude: matched.latitude,
-        longitude: matched.longitude,
-        elevation: matched.elevation || 0,
-        timezoneOffsetHours: tz,
-        ianaTimezone: tzName || matched.ianaTimezone,
-      };
-
-      setLocation(fallbackLoc);
-      resetToLiveTransit(fallbackLoc);
-    }
+    snapToLiveNow(setLocation, resetToLiveTransit);
   };
 
   // Clear inline validation warning whenever user modifies any date/time field
@@ -638,85 +553,6 @@ export default function TimeTravelSlider() {
           </div>
         </div>
 
-        {/* RIGHT SECTION: Live Display + Live Now + Time Format Toggles */}
-        <div className="ml-auto flex items-center gap-1.5 sm:gap-2.5 flex-wrap sm:flex-nowrap flex-shrink-0">
-          {/* Quick "LIVE NOW" button (Snaps to current date, time, and location) */}
-          <button
-            onClick={handleLiveNow}
-            className={`px-2 sm:px-2.5 md:px-3 py-1 sm:py-1.5 font-bold text-[11px] sm:text-xs rounded-xl shadow transition-all active:scale-95 cursor-pointer flex items-center gap-1 sm:gap-1.5 ${
-              isLive
-                ? "bg-emerald-500 text-slate-950 ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-950 shadow-emerald-500/30"
-                : "bg-emerald-600 hover:bg-emerald-500 text-slate-950"
-            }`}
-            title={isLive ? "Tracking Live Real-Time Ephemeris" : "Snap to current live moment and your current location"}
-          >
-            <span className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full inline-block ${isLive ? "bg-slate-950 animate-ping" : "bg-slate-950 animate-pulse"}`} />
-            <span className="hidden sm:inline">{isLive ? "LIVE" : "LIVE NOW"}</span>
-            <span className="sm:hidden">{isLive ? "LIVE" : "NOW"}</span>
-          </button>
-
-          {/* Formatted Date/Time Banner with Hourglass */}
-          <div className="flex items-center gap-1.5 sm:gap-2 bg-slate-900/80 border border-slate-800 p-1.5 sm:p-2 rounded-xl">
-            <div className="p-1 rounded-lg bg-amber-500/10 text-amber-400 text-xs sm:text-sm hidden xs:block">
-              <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="12" cy="12" r="10" />
-                <polyline points="12 6 12 12 16 14" />
-              </svg>
-            </div>
-            <div>
-              <div className="flex items-center gap-1 sm:gap-1.5">
-                <span className="text-[8.5px] sm:text-[9px] md:text-[10px] font-bold text-slate-400 tracking-wider uppercase">
-                  {timeMode === "local" ? `LOCAL` : "UTC"}
-                </span>
-                <div className="flex gap-0.5 bg-slate-950 p-0.5 rounded border border-slate-800 text-[8px] sm:text-[8.5px]">
-                  <button
-                    onClick={() => setTimeMode("local")}
-                    className={`px-1 py-0.2 rounded font-bold transition-all cursor-pointer ${
-                      timeMode === "local" ? "bg-amber-500 text-slate-950" : "text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    Local
-                  </button>
-                  <button
-                    onClick={() => setTimeMode("utc")}
-                    className={`px-1 py-0.2 rounded font-bold transition-all cursor-pointer ${
-                      timeMode === "utc" ? "bg-amber-500 text-slate-950" : "text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    UTC
-                  </button>
-                </div>
-              </div>
-
-              <div className="text-[11px] sm:text-xs md:text-sm font-bold text-slate-100 font-mono flex items-center gap-1 sm:gap-1.5 mt-0.5 min-w-[175px]">
-                {mounted ? (
-                  <>
-                    <span>
-                      {displayDate.toLocaleDateString("en-US", {
-                        weekday: "short",
-                        year: "numeric",
-                        month: "short",
-                        day: "2-digit",
-                        timeZone: "UTC",
-                      })}
-                    </span>
-                    <span className="text-amber-400">
-                      {displayDate.toLocaleTimeString("en-US", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                        second: "2-digit",
-                        hour12: true,
-                        timeZone: "UTC",
-                      })}
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-slate-400">Loading ephemeris clock...</span>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* Auto-Cached Recent DOBs Quick-Switch Strip */}
@@ -1372,7 +1208,7 @@ export default function TimeTravelSlider() {
                 <div className="flex items-center justify-between text-slate-300">
                   <span>⏰ Time of Birth:</span>
                   <span className="text-amber-300 font-bold">
-                    {formatUtcDateToLocalParts(currentDate, location, timeMode).timeStr} ({timeMode === "utc" ? "UTC" : "Local"})
+                    {formatUtcDateToLocalParts(currentDate, location, timeMode).timeStr} (Local)
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-slate-300">
