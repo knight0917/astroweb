@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import HeaderNav from "../components/HeaderNav";
 import KundliChart from "../components/KundliChart";
 import PositionsTable from "../components/PositionsTable";
+import HomeAshtakavargaSection from "../components/HomeAshtakavargaSection";
 import TimeTravelSlider from "../components/TimeTravelSlider";
 import MobileBottomNav from "../components/MobileBottomNav";
 import { useAstroStore } from "../store/useAstroStore";
@@ -209,9 +210,12 @@ export default function HomePage() {
         )}
 
         {viewMode === "kundli-north" && (
-          <div className="w-full max-w-full min-w-0 grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-            <KundliChart />
-            <PositionsTable />
+          <div className="w-full max-w-full min-w-0 flex flex-col gap-6">
+            <div className="w-full max-w-full min-w-0 grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+              <KundliChart />
+              <PositionsTable />
+            </div>
+            <HomeAshtakavargaSection />
           </div>
         )}
 
