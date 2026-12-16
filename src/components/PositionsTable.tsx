@@ -22,7 +22,20 @@ export default function PositionsTable() {
     chartReferenceLagna,
     setChartReferenceLagna,
     resetChartRotation,
+    searchTarget,
+    clearSearchTarget,
   } = useAstroStore();
+
+  React.useEffect(() => {
+    if (
+      (searchTarget?.viewMode === "kundli-north" || searchTarget?.viewMode === "table") &&
+      searchTarget.tab &&
+      ["dasha", "planets", "lagnas", "upagrahas", "panchanga"].includes(searchTarget.tab)
+    ) {
+      setActiveTab(searchTarget.tab as "dasha" | "planets" | "lagnas" | "upagrahas" | "panchanga");
+      clearSearchTarget();
+    }
+  }, [searchTarget, clearSearchTarget]);
 
   const planetList = Object.values(ephemeris.planets).filter((p) => {
     if (!showModernPlanets && p.isModernPlanet) return false;

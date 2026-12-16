@@ -16,9 +16,16 @@ import {
 import { calculateAshtakavarga } from "@/engine/ashtakavarga";
 
 export default function VastuStudio() {
-  const { ephemeris: natalEphem } = useAstroStore();
+  const { ephemeris: natalEphem, searchTarget, clearSearchTarget } = useAstroStore();
 
   const [activeTab, setActiveTab] = useState<"mandala" | "ayadi" | "ashtakavarga" | "remedies">("mandala");
+
+  React.useEffect(() => {
+    if (searchTarget?.viewMode === "vastu" && searchTarget.tab) {
+      setActiveTab(searchTarget.tab as any);
+      clearSearchTarget();
+    }
+  }, [searchTarget, clearSearchTarget]);
   const [selectedRoomType, setSelectedRoomType] = useState<VastuRoomType>("pooja_room");
   const [selectedCell, setSelectedCell] = useState<{ row: number; col: number } | null>({ row: 0, col: 8 });
   const [showAllRoomsTable, setShowAllRoomsTable] = useState<boolean>(false);

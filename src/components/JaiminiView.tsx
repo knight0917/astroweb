@@ -15,8 +15,15 @@ import {
 import { RASHI_NAMES } from "../engine/constants";
 
 export default function JaiminiView() {
-  const { ephemeris, currentDate } = useAstroStore();
+  const { ephemeris, currentDate, searchTarget, clearSearchTarget } = useAstroStore();
   const [activeTab, setActiveTab] = useState<"karakas" | "arudha" | "karakamsha" | "charaDasha" | "rashiDrishti" | "argala">("karakas");
+
+  React.useEffect(() => {
+    if (searchTarget?.viewMode === "jaimini" && searchTarget.tab) {
+      setActiveTab(searchTarget.tab as any);
+      clearSearchTarget();
+    }
+  }, [searchTarget, clearSearchTarget]);
   const [argalaTargetMode, setArgalaTargetMode] = useState<"lagna" | "al" | "ul" | "custom">("lagna");
   const [customArgalaSignIdx, setCustomArgalaSignIdx] = useState<number>(0);
   const [selectedPada, setSelectedPada] = useState<ArudhaPada | null>(null);

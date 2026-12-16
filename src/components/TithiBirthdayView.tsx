@@ -10,7 +10,7 @@ import {
 } from "../engine/tithiBirthday";
 
 export default function TithiBirthdayView() {
-  const { currentDate, location, ayanamsha } = useAstroStore();
+  const { currentDate, location, ayanamsha, searchTarget, clearSearchTarget } = useAstroStore();
 
   // Live countdown ticker
   const [now, setNow] = useState(new Date());
@@ -29,6 +29,15 @@ export default function TithiBirthdayView() {
   // Selected year for viewing (defaults to next upcoming birthday year)
   const [selectedYear, setSelectedYear] = useState<number>(result.nextBirthday.year);
   const [activeTab, setActiveTab] = useState<"upcoming" | "past">("upcoming");
+
+  useEffect(() => {
+    if (searchTarget?.viewMode === "tithi-birthday" && searchTarget.tab) {
+      if (searchTarget.tab === "upcoming" || searchTarget.tab === "past") {
+        setActiveTab(searchTarget.tab);
+      }
+      clearSearchTarget();
+    }
+  }, [searchTarget, clearSearchTarget]);
 
   // Keep selectedYear synced if active birth date changes
   useEffect(() => {

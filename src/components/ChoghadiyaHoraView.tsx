@@ -5,10 +5,17 @@ import { useAstroStore } from "../store/useAstroStore";
 import { calculateChoghadiyaAndHoras } from "../engine/choghadiyaHora";
 
 export default function ChoghadiyaHoraView() {
-  const { location } = useAstroStore();
+  const { location, searchTarget, clearSearchTarget } = useAstroStore();
 
   const [currentTime, setCurrentTime] = useState<Date>(new Date());
   const [activeTab, setActiveTab] = useState<"day_choghadiya" | "night_choghadiya" | "horas">("day_choghadiya");
+
+  React.useEffect(() => {
+    if (searchTarget?.viewMode === "choghadiya" && searchTarget.tab) {
+      setActiveTab(searchTarget.tab as any);
+      clearSearchTarget();
+    }
+  }, [searchTarget, clearSearchTarget]);
 
   // Ticking live clock
   useEffect(() => {

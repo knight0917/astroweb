@@ -2,13 +2,22 @@
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { useAstroStore, ViewMode } from "../store/useAstroStore";
+import { useAstroStore } from "../store/useAstroStore";
 import { POPULAR_CITIES } from "../engine/constants";
 import { AyanamshaType, HouseSystem, GeoLocation } from "../engine/types";
 import { PlaceAutocompleteInput } from "./PlaceAutocompleteInput";
 import BirthDetailsModal from "./BirthDetailsModal";
 import VoiceLauncherModal from "./VoiceLauncherModal";
 import { snapToLiveNow } from "../lib/liveNow";
+import {
+  buildLiveSearchItems,
+  NAV_MODULE_GROUPS,
+  runGlobalSearch,
+  STATIC_SEARCH_CATALOG,
+  type GlobalSearchItem,
+  type SearchFilterCategory,
+  type SearchItemKind,
+} from "../engine/globalSearch";
 
 export default function HeaderNav() {
   const [mounted, setMounted] = useState(false);
@@ -21,7 +30,7 @@ export default function HeaderNav() {
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [drawerSearchQuery, setDrawerSearchQuery] = useState("");
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>("All");
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<SearchFilterCategory>("All");
   const [searchSelectedIndex, setSearchSelectedIndex] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -69,6 +78,13 @@ export default function HeaderNav() {
     setShowUpagrahas,
     viewMode,
     setViewMode,
+    navigateToTarget,
+    setSelectedEntityId,
+    ephemeris,
+    savedProfiles,
+    cachedDobs,
+    loadProfile,
+    loadCachedDob,
     isLive,
     resetToLiveTransit,
   } = useAstroStore();
@@ -166,183 +182,57 @@ export default function HeaderNav() {
     return `${Math.abs(lon).toFixed(2)}° ${lon >= 0 ? "E" : "W"}`;
   };
 
-  const ALL_MODULES: {
-    category: string;
-    items: { mode: ViewMode; label: string; desc: string; badge?: string }[];
-  }[] = [
-    {
-      category: "Charts & Divisionals",
-      items: [
-        {
-          mode: "kundli-north",
-          label: "Traditional Kundli Chart",
-          desc: "North/South Indian charts with Jaimini Chara Karakas (AK to DK)",
-          badge: "Core",
-        },
-        {
-          mode: "shodashavarga",
-          label: "16 Vargas (Shodashavarga)",
-          desc: "Complete Parashari 16 divisional charts with interactive inspect",
-          badge: "D1–D60",
-        },
-        {
-          mode: "dual",
-          label: "Dual 3D + Kundli Split View",
-          desc: "Side-by-side interactive 3D SkyDome and Kundli chart",
-        },
-        {
-          mode: "jaimini",
-          label: "Jaimini Astrology Suite",
-          desc: "7 Chara Karakas, 12 Arudha Padas (AL/UL), Karakamsha & Chara Dasha",
-          badge: "Jaimini",
-        },
-        {
-          mode: "matchmaking",
-          label: "Kundli Milan (36 Gunas)",
-          desc: "Ashtakoota compatibility, Nadi/Bhakoot cancellation & Manglik check",
-          badge: "36 Gunas",
-        },
-        {
-          mode: "adhana",
-          label: "Adhana Kundali (Conception Chart)",
-          desc: "Epoch conception chart, 10-month foetal development timeline, & Garbha Raksha shield",
-          badge: "Epoch",
-        },
-      ],
-    },
-    {
-      category: "Predictive Timing & Transits",
-      items: [
-        {
-          mode: "dasha",
-          label: "Vimshottari Dasha (120 Yrs • 6 Levels)",
-          desc: "Complete 6-level hierarchy: Mahadasha, Antardasha, Pratyantardasha, Sookshma, Prana & Deha Dasha",
-          badge: "6-Level",
-        },
-        {
-          mode: "gochar",
-          label: "Planetary Transits & Sade Sati",
-          desc: "Live transits over Natal Moon & Lagna, 5-phase Sade Sati & Dual Transit Chart",
-          badge: "Live",
-        },
-        {
-          mode: "prashna",
-          label: "Tajik Prashna (Horary)",
-          desc: "16 Tajika Yogas (Ithasala/Ishrafa), query orbs & instant yes/no verdict",
-          badge: "Tajika",
-        },
-      ],
-    },
-    {
-      category: "Classical Strengths & Analysis",
-      items: [
-        {
-          mode: "shadbala",
-          label: "Parashari Shadbala (6-Fold)",
-          desc: "Sthan, Dig, Kaal, Cheshta, Naisargika, Drik & Ishta/Kashta Phala",
-          badge: "BPHS",
-        },
-        {
-          mode: "bhavabala",
-          label: "Bhava Bala (12 House Strengths)",
-          desc: "House Lords, Dig, Drishti & Kendra required Rupas analysis",
-        },
-        {
-          mode: "ashtakavarga",
-          label: "Ashtakavarga Matrix Suite",
-          desc: "Sarvashtakavarga 337 bindus & 7 Bhinnashtakavarga score matrices",
-        },
-        {
-          mode: "vastu",
-          label: "Classical Vāstu Studio",
-          desc: "81-Grid Purusha Mandala, 45 Deities, Ayadi Shadvarga & SAV Dhana-Disha",
-          badge: "Vāstu 81",
-        },
-      ],
-    },
-    {
-      category: "Panchanga, Calendar & Muhurta",
-      items: [
-        {
-          mode: "muhurta",
-          label: "Auspicious Muhurta Finder",
-          desc: "Abhijit, Brahma, Amrit Kaal, Rahu Kaal, & Event Muhurta Suitability",
-          badge: "Muhurta",
-        },
-        {
-          mode: "choghadiya",
-          label: "Real-Time Choghadiya & Horas",
-          desc: "Live Day & Night Choghadiyas, countdown timer, and 24 Planetary Horas",
-          badge: "Live",
-        },
-        {
-          mode: "tithi-calendar",
-          label: "Vedic Tithi Calendar",
-          desc: "Daily Sunrise Tithi, Moon phases & 50+ festival Shubh Muhurtas",
-          badge: "New",
-        },
-        {
-          mode: "tithi-birthday",
-          label: "Vedic Tithi Birthday",
-          desc: "Tithi Pravesha exact recurrence and prescribed birthday rituals",
-        },
-        {
-          mode: "numerology",
-          label: "Vedic & Chaldean Numerology",
-          desc: "Mulank, Bhagyank, Name Number & Chinese Lo Shu 3x3 Grid",
-        },
-      ],
-    },
-    {
-      category: "Observatory & Ephemeris",
-      items: [
-        {
-          mode: "3d",
-          label: "3D Celestial WebGL Dome",
-          desc: "Real-time 3D planetary orbits, Nakshatras & sky coordinates",
-        },
-        {
-          mode: "table",
-          label: "Complete Ephemeris Table",
-          desc: "Sidereal degrees, Nakshatras, Padas, Speed & Retrograde status",
-        },
-        {
-          mode: "reviews",
-          label: "Client Reviews & Feedback",
-          desc: "Community feedback, consultation reviews & feature suggestions stored in DB",
-          badge: "DB",
-        },
-      ],
-    },
-  ];
+  const ALL_MODULES = NAV_MODULE_GROUPS;
 
-  // Flattened modules with categories for high-speed universal search
-  const flatModules = useMemo(() => {
-    return ALL_MODULES.flatMap((group) =>
-      group.items.map((item) => ({
-        ...item,
-        category: group.category,
-      }))
-    );
-  }, [ALL_MODULES]);
+  // Full website-wide search index (all pages, decks, sub-tabs, vargas, live chart, saved DOBs & actions)
+  const allSearchItems = useMemo(() => {
+    const liveItems = buildLiveSearchItems({ ephemeris, savedProfiles, cachedDobs });
+    return [...STATIC_SEARCH_CATALOG, ...liveItems];
+  }, [ephemeris, savedProfiles, cachedDobs]);
 
-  // Live filtered search results
+  // Live ranked search results across everything matching query
   const searchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return flatModules.filter((m) => {
-      if (selectedCategoryFilter !== "All" && !m.category.toLowerCase().includes(selectedCategoryFilter.toLowerCase())) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        m.label.toLowerCase().includes(q) ||
-        m.desc.toLowerCase().includes(q) ||
-        m.category.toLowerCase().includes(q) ||
-        (m.badge && m.badge.toLowerCase().includes(q)) ||
-        m.mode.toLowerCase().includes(q)
-      );
-    });
-  }, [flatModules, searchQuery, selectedCategoryFilter]);
+    return runGlobalSearch(allSearchItems, searchQuery, selectedCategoryFilter, 60);
+  }, [allSearchItems, searchQuery, selectedCategoryFilter]);
+
+  const executeSearchItem = (item: GlobalSearchItem) => {
+    if (item.actionId === "life-report") {
+      setShowBirthReportModal(true);
+    } else if (item.actionId === "settings") {
+      setShowSettingsDrawer(true);
+    } else if (item.actionId === "live-now") {
+      snapToLiveNow(setLocation, resetToLiveTransit);
+    } else if (item.actionId === "voice-wake") {
+      setShowVoiceModal(true);
+    } else if (item.profileId) {
+      const profile = savedProfiles.find((p) => p.id === item.profileId);
+      if (profile) loadProfile(profile);
+    } else if (item.cachedDobId) {
+      const dob = cachedDobs.find((c) => c.id === item.cachedDobId);
+      if (dob) loadCachedDob(dob);
+    } else if (item.entityId && !item.viewMode) {
+      setSelectedEntityId(item.entityId);
+    } else if (item.viewMode) {
+      navigateToTarget({
+        viewMode: item.viewMode,
+        tab: item.tab,
+        subTab: item.subTab,
+        vargaId: item.vargaId,
+        entityId: item.entityId,
+      });
+    }
+    setShowSearchModal(false);
+  };
+
+  const KIND_META: Record<SearchItemKind, { label: string; cls: string }> = {
+    page: { label: "Page", cls: "bg-amber-500/20 text-amber-300 border-amber-500/35" },
+    section: { label: "Section", cls: "bg-indigo-500/20 text-indigo-200 border-indigo-500/35" },
+    varga: { label: "Varga", cls: "bg-purple-500/20 text-purple-200 border-purple-500/35" },
+    planet: { label: "Planet", cls: "bg-cyan-500/20 text-cyan-200 border-cyan-500/35" },
+    upagraha: { label: "Upagraha", cls: "bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-500/35" },
+    saved: { label: "Saved", cls: "bg-emerald-500/20 text-emerald-200 border-emerald-500/35" },
+    action: { label: "Action", cls: "bg-slate-800 text-slate-200 border-slate-600" },
+  };
 
   // Filtered modules for the side drawer
   const drawerFilteredModules = useMemo(() => {
@@ -559,14 +449,13 @@ export default function HeaderNav() {
                   } else if (e.key === "Enter") {
                     e.preventDefault();
                     if (searchResults[searchSelectedIndex]) {
-                      setViewMode(searchResults[searchSelectedIndex].mode);
-                      setShowSearchModal(false);
+                      executeSearchItem(searchResults[searchSelectedIndex]);
                     }
                   } else if (e.key === "Escape") {
                     setShowSearchModal(false);
                   }
                 }}
-                placeholder="Type to search any module (e.g. Vastu, Dasha, Matchmaking, Gochar, Shadbala)..."
+                placeholder="Search anything: Yogini, D60, Sade Sati, Argala, Ayadi, Saturn, Gulika, saved chart..."
                 className="w-full bg-transparent text-sm sm:text-base text-slate-100 placeholder:text-slate-400 focus:outline-none font-semibold tracking-wide"
               />
               {searchQuery && (
@@ -584,7 +473,7 @@ export default function HeaderNav() {
 
             {/* Category Filter Pills */}
             <div className="flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-slate-950 border-b border-slate-800/80 overflow-x-auto custom-scrollbar text-xs">
-              {["All", "Charts", "Timing", "Strengths", "Panchanga", "Observatory"].map((cat) => (
+              {(["All", "Pages", "Sections", "Vargas", "Chart", "Saved", "Actions"] as SearchFilterCategory[]).map((cat) => (
                 <button
                   key={cat}
                   onClick={() => {
@@ -601,7 +490,7 @@ export default function HeaderNav() {
                 </button>
               ))}
               <span className="text-[10px] text-slate-500 ml-auto font-mono flex-shrink-0">
-                {searchResults.length} {searchResults.length === 1 ? "module" : "modules"}
+                {searchResults.length} {searchResults.length === 1 ? "result" : "results"}
               </span>
             </div>
 
@@ -610,22 +499,20 @@ export default function HeaderNav() {
               {searchResults.length === 0 ? (
                 <div className="py-12 text-center space-y-2">
                   <div className="text-3xl">🔍</div>
-                  <h4 className="font-bold text-sm text-slate-300">No modules found matching &ldquo;{searchQuery}&rdquo;</h4>
+                  <h4 className="font-bold text-sm text-slate-300">No matches found for &ldquo;{searchQuery}&rdquo;</h4>
                   <p className="text-xs text-slate-500">
-                    Try searching for keywords like &ldquo;Kundli&rdquo;, &ldquo;Dasha&rdquo;, &ldquo;Vastu&rdquo;, &ldquo;Panchang&rdquo;, &ldquo;Shadbala&rdquo;, or &ldquo;36 Gunas&rdquo;.
+                    Try keywords like &ldquo;Yogini&rdquo;, &ldquo;D60&rdquo;, &ldquo;Sade Sati&rdquo;, &ldquo;Argala&rdquo;, &ldquo;Ayadi&rdquo;, &ldquo;Kakshya&rdquo;, &ldquo;Saturn&rdquo;, or &ldquo;PDF&rdquo;.
                   </p>
                 </div>
               ) : (
                 searchResults.map((item, idx) => {
                   const isSelected = idx === searchSelectedIndex;
-                  const isActiveView = viewMode === item.mode;
+                  const isActiveView = item.kind === "page" && viewMode === item.viewMode;
+                  const kindStyle = KIND_META[item.kind];
                   return (
                     <button
-                      key={item.mode}
-                      onClick={() => {
-                        setViewMode(item.mode);
-                        setShowSearchModal(false);
-                      }}
+                      key={item.id}
+                      onClick={() => executeSearchItem(item)}
                       onMouseEnter={() => setSearchSelectedIndex(idx)}
                       className={`w-full p-2.5 sm:p-3 rounded-xl border text-left transition-all flex items-start gap-3 cursor-pointer ${
                         isSelected
@@ -633,7 +520,7 @@ export default function HeaderNav() {
                           : "bg-slate-900/60 hover:bg-slate-900 border-slate-800/80 text-slate-300"
                       }`}
                     >
-                      <div className="pt-0.5">
+                      <div className="pt-1">
                         <span
                           className={`w-2 h-2 rounded-full block ${
                             isActiveView
@@ -647,12 +534,15 @@ export default function HeaderNav() {
 
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 truncate">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                             <span className={`font-bold text-xs sm:text-sm truncate ${isSelected ? "text-amber-300" : "text-slate-100"}`}>
-                              {item.label}
+                              {item.title}
                             </span>
-                            {item.badge && (
-                              <span className="text-[8.5px] font-black px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                            <span className={`text-[8.5px] font-black px-1.5 py-0.5 rounded border uppercase tracking-wider shrink-0 ${kindStyle.cls}`}>
+                              {kindStyle.label}
+                            </span>
+                            {item.badge && item.badge.toLowerCase() !== kindStyle.label.toLowerCase() && (
+                              <span className="text-[8.5px] font-black px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
                                 {item.badge}
                               </span>
                             )}
@@ -668,9 +558,9 @@ export default function HeaderNav() {
                           {item.desc}
                         </p>
 
-                        <div className="mt-1 flex items-center gap-2 text-[9.5px] text-slate-500">
-                          <span className="text-slate-500 font-mono">Category:</span>
-                          <span className="text-slate-400">{item.category}</span>
+                        <div className="mt-1 flex items-center gap-1.5 text-[9.5px] text-slate-500 font-mono">
+                          <span className="text-amber-400/80">↳</span>
+                          <span className="text-slate-400 truncate">{item.breadcrumb}</span>
                         </div>
                       </div>
                     </button>

@@ -42,9 +42,16 @@ import {
 } from "../engine/vargaAshtakavarga";
 
 export default function DashaView() {
-  const { ephemeris, currentDate, location, ayanamsha, houseSystem, nodeType } = useAstroStore();
+  const { ephemeris, currentDate, location, ayanamsha, houseSystem, nodeType, searchTarget, clearSearchTarget } = useAstroStore();
 
   const [activeTab, setActiveTab] = useState<"vimshottari" | "annual_progression" | "medhaj_gochara" | "medhaj_activation" | "medhaj_arudha" | "medhaj_baadhak" | "medhaj_indu" | "medhaj_mks" | "medhaj_nodal" | "agni_lineage" | "bhagya_secret_code" | "lifestyle_remedies" | "natal_panchanga_deep" | "makara_kurma" | "kumbha_aquarius" | "meena_kalapurusha" | "uchha_neecha" | "rishi_drekkana">("vimshottari");
+
+  React.useEffect(() => {
+    if (searchTarget?.viewMode === "dasha" && searchTarget.tab) {
+      setActiveTab(searchTarget.tab as any);
+      clearSearchTarget();
+    }
+  }, [searchTarget, clearSearchTarget]);
   const [sambandhaFilter, setSambandhaFilter] = useState<string>("all");
   const [expandedMD, setExpandedMD] = useState<string | null>(null);
   const [expandedAD, setExpandedAD] = useState<string | null>(null);

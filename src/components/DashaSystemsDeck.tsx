@@ -6,9 +6,22 @@ import { evaluateMultiDashaSystems, MultiDashaReport } from "../engine/dashaSyst
 import { formatUtcDateToLocalParts } from "../engine/timeUtils";
 
 export default function DashaSystemsDeck() {
-  const { ephemeris, location } = useAstroStore();
+  const { ephemeris, location, searchTarget, clearSearchTarget } = useAstroStore();
   const [activeTab, setActiveTab] = useState<"active" | "timeline" | "conditional" | "triangulation">("active");
   const [selectedMdIdx, setSelectedMdIdx] = useState<number | null>(null);
+
+  React.useEffect(() => {
+    if (
+      searchTarget?.viewMode === "bhavabala" &&
+      searchTarget.tab === "dashas" &&
+      searchTarget.subTab
+    ) {
+      if (["active", "timeline", "conditional", "triangulation"].includes(searchTarget.subTab)) {
+        setActiveTab(searchTarget.subTab as "active" | "timeline" | "conditional" | "triangulation");
+      }
+      clearSearchTarget();
+    }
+  }, [searchTarget, clearSearchTarget]);
 
   const evalNow = useMemo(() => new Date(), [ephemeris.utcDate]);
 

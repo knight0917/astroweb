@@ -23,11 +23,18 @@ import {
 } from "../engine/nakshatraActivation";
 
 export default function MuhurtaView() {
-  const { currentDate, ephemeris: natalEphemeris, location, ayanamsha } = useAstroStore();
+  const { currentDate, ephemeris: natalEphemeris, location, ayanamsha, searchTarget, clearSearchTarget } = useAstroStore();
   const [selectedDate, setSelectedDate] = useState<string>(
     new Date().toISOString().slice(0, 10)
   );
   const [activeTab, setActiveTab] = useState<"panchang" | "muhurta" | "events" | "chandrabala" | "nakshatra_activation">("panchang");
+
+  React.useEffect(() => {
+    if (searchTarget?.viewMode === "muhurta" && searchTarget.tab) {
+      setActiveTab(searchTarget.tab as any);
+      clearSearchTarget();
+    }
+  }, [searchTarget, clearSearchTarget]);
   const [selectedCategory, setSelectedCategory] = useState<EventCategory | "all">("all");
   const [show14DayScanner, setShow14DayScanner] = useState(false);
   const [nakshatraSearch, setNakshatraSearch] = useState("");

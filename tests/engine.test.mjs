@@ -11537,3 +11537,82 @@ test("Phase 85: Homepage KundliChart Shodashavarga (D1-D60) & Live Transit (Goch
   assert.strictEqual(onlyBadges.length, 9);
   assert.strictEqual(onlyBadges.every((b) => b.isTransit === true), true);
 });
+
+test("Phase 87: Website-Wide Deep Search (Ctrl+K) Indexing, Ranking & Deep-Link Store Target", async () => {
+  const { STATIC_SEARCH_CATALOG, buildLiveSearchItems, runGlobalSearch } = await import("../src/engine/globalSearch.ts");
+  const { useAstroStore } = await import("../src/store/useAstroStore.ts");
+
+  const delhi = POPULAR_CITIES.find((c) => c.cityName === "New Delhi") || POPULAR_CITIES[0];
+  const ephem = calculateVedicEphemeris(new Date("1999-09-17T12:59:25Z"), delhi, "Lahiri", "WholeSign", "Mean");
+  const liveItems = buildLiveSearchItems({
+    ephemeris: ephem,
+    savedProfiles: [
+      {
+        id: "prof-1",
+        name: "Knight Test Chart",
+        dateIso: "1999-09-17T12:59:25Z",
+        dob: "1999-09-17",
+        location: delhi,
+        ayanamsha: "Lahiri",
+        savedAt: Date.now(),
+      },
+    ],
+    cachedDobs: [
+      {
+        id: "cache-1",
+        label: "Sample Cached DOB",
+        dob: "2000-01-01",
+        time: "12:00:00",
+        dateIso: "2000-01-01T06:30:00Z",
+        location: delhi,
+        ayanamsha: "Lahiri",
+        gender: "male",
+        signature: "2000-01-01|12:00:00|28.61|77.21|Lahiri",
+        cachedAt: Date.now(),
+      },
+    ],
+  });
+  const catalog = [...STATIC_SEARCH_CATALOG, ...liveItems];
+
+  // 1. Buried feature discovery: Yogini Dasha & Timeline
+  const yoginiHits = runGlobalSearch(catalog, "yogini");
+  assert.ok(yoginiHits.length >= 2, "Searching 'yogini' must return Yogini deep links");
+  assert.strictEqual(yoginiHits[0].viewMode, "bhavabala");
+  assert.strictEqual(yoginiHits[0].tab, "dashas");
+
+  const yoginiTimelineHits = runGlobalSearch(catalog, "yogini timeline");
+  assert.ok(yoginiTimelineHits.length >= 1);
+  assert.strictEqual(yoginiTimelineHits[0].subTab, "timeline");
+
+  // 2. Vargas, decks & sub-tabs
+  const d60Hits = runGlobalSearch(catalog, "d60");
+  assert.ok(d60Hits.some((h) => h.viewMode === "shodashavarga" && h.vargaId === "D60"));
+  assert.ok(d60Hits.some((h) => h.viewMode === "bhavabala" && h.tab === "shashtiamshabcp"));
+
+  assert.ok(runGlobalSearch(catalog, "argala").some((h) => h.viewMode === "jaimini" && h.tab === "argala"));
+  assert.ok(runGlobalSearch(catalog, "ayadi").some((h) => h.viewMode === "vastu" && h.tab === "ayadi"));
+  assert.ok(runGlobalSearch(catalog, "kakshya").some((h) => h.viewMode === "ashtakavarga" && h.tab === "timing"));
+  assert.ok(runGlobalSearch(catalog, "indu lagna").some((h) => h.viewMode === "dasha" && h.tab === "medhaj_indu"));
+  assert.ok(runGlobalSearch(catalog, "kota chakra").some((h) => h.viewMode === "bhavabala" && h.tab === "kotachakra"));
+  assert.ok(runGlobalSearch(catalog, "sade sati").some((h) => h.viewMode === "gochar"));
+
+  // 3. Live chart entities (Sanskrit alias + Upagraha) & saved profiles
+  assert.ok(runGlobalSearch(catalog, "shani", "Chart").some((h) => h.kind === "planet" && h.entityId === "Saturn"));
+  assert.ok(runGlobalSearch(catalog, "gulika", "Chart").some((h) => h.kind === "upagraha"));
+  assert.ok(runGlobalSearch(catalog, "knight", "Saved").some((h) => h.profileId === "prof-1"));
+  assert.ok(runGlobalSearch(catalog, "cached dob", "Saved").some((h) => h.cachedDobId === "cache-1"));
+
+  // 4. Empty on non-matching gibberish
+  assert.strictEqual(runGlobalSearch(catalog, "zxqwertyunmatched999").length, 0);
+
+  // 5. Store deep-link slot lifecycle
+  const store = useAstroStore.getState();
+  store.navigateToTarget({ viewMode: "bhavabala", tab: "dashas", subTab: "timeline" });
+  const afterNav = useAstroStore.getState();
+  assert.strictEqual(afterNav.viewMode, "bhavabala");
+  assert.strictEqual(afterNav.searchTarget?.tab, "dashas");
+  assert.strictEqual(afterNav.searchTarget?.subTab, "timeline");
+  afterNav.clearSearchTarget();
+  assert.strictEqual(useAstroStore.getState().searchTarget, null);
+  useAstroStore.getState().setViewMode("kundli-north");
+});

@@ -14,10 +14,19 @@ import {
 import { calculatePlanetaryMaturationTimeline } from "../engine/planetaryAgeActivation";
 
 export default function NumerologyView() {
-  const { currentDate, location, ephemeris } = useAstroStore();
+  const { currentDate, location, ephemeris, searchTarget, clearSearchTarget } = useAstroStore();
   const [userName, setUserName] = useState("Vedic Seeker");
   const [selectedProfileNumber, setSelectedProfileNumber] = useState<number | null>(null);
   const [activeSuiteTab, setActiveSuiteTab] = useState<"chaldean" | "lunar_astro">("chaldean");
+
+  React.useEffect(() => {
+    if (searchTarget?.viewMode === "numerology" && searchTarget.tab) {
+      if (searchTarget.tab === "chaldean" || searchTarget.tab === "lunar_astro") {
+        setActiveSuiteTab(searchTarget.tab);
+      }
+      clearSearchTarget();
+    }
+  }, [searchTarget, clearSearchTarget]);
   const [lunarName, setLunarName] = useState("Aniket");
 
   // Generate date report from current active date using observer timezone offset

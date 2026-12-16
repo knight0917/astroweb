@@ -156,8 +156,17 @@ const DECK_MODULES: DeckModule[] = [
 ];
 
 export default function BhavaBalaView() {
-  const { ephemeris } = useAstroStore();
+  const { ephemeris, searchTarget, clearSearchTarget } = useAstroStore();
   const [displayMode, setDisplayMode] = useState<"bars" | "stacked" | "table" | "judgement" | "bhrigu" | "karma" | "dtp" | "marriage" | "techniques" | "education" | "dashas" | "bphs" | "bphskarmic" | "jataka" | "samhita" | "keralam" | "suka" | "jaimini" | "gayatri" | "alankara" | "nirnay" | "parijata" | "saravali" | "phaladeepika" | "prasnamarga" | "samhitaskandha" | "sanketanidhi" | "chintamani" | "strijataka" | "satyajataka" | "sugam" | "uttarakalamrita" | "predictions" | "chandrika" | "chappanna" | "bhrigusamhita" | "ratnakara" | "crux" | "kcil" | "nadimaster" | "shashtiamshabcp" | "patanjaliyoga" | "kotachakra" | "raman300" | "benchmarks" | "prasnatantra" | "patelashtakavarga">("bars");
+
+  React.useEffect(() => {
+    if (searchTarget?.viewMode === "bhavabala" && searchTarget.tab) {
+      setDisplayMode(searchTarget.tab as any);
+      if (!searchTarget.subTab) {
+        clearSearchTarget();
+      }
+    }
+  }, [searchTarget, clearSearchTarget]);
   const [selectedCategory, setSelectedCategory] = useState<DeckCategory>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
 

@@ -47,9 +47,19 @@ const HOUSE_SHORT_NAMES = [
 ];
 
 export default function AshtakavargaView() {
-  const { ephemeris, currentDate, location, ayanamsha, houseSystem, nodeType } = useAstroStore();
+  const { ephemeris, currentDate, location, ayanamsha, houseSystem, nodeType, searchTarget, clearSearchTarget } = useAstroStore();
   const [hubTab, setHubTab] = useState<HubTab>("matrix");
   const [diagSubTab, setDiagSubTab] = useState<DiagSubTab>("dadwal");
+
+  React.useEffect(() => {
+    if (searchTarget?.viewMode === "ashtakavarga" && searchTarget.tab) {
+      setHubTab(searchTarget.tab as HubTab);
+      if (searchTarget.subTab) {
+        setDiagSubTab(searchTarget.subTab as DiagSubTab);
+      }
+      clearSearchTarget();
+    }
+  }, [searchTarget, clearSearchTarget]);
   const [selectedGraha, setSelectedGraha] = useState<string>("SAV");
   const [viewModeTab, setViewModeTab] = useState<"signs" | "houses">("signs");
   const [prastaraOrder, setPrastaraOrder] = useState<"kakshya" | "classical">("kakshya");

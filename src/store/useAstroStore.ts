@@ -82,6 +82,13 @@ export interface ReferenceLagnaInfo {
   color?: string;
 }
 
+export interface SearchNavigationTarget {
+  viewMode: ViewMode;
+  tab?: string;
+  subTab?: string;
+  nonce: number;
+}
+
 const STORAGE_ACTIVE_KEY = "vedic_active_chart_data";
 const STORAGE_PROFILES_KEY = "vedic_saved_birth_profiles";
 export const STORAGE_USER_EMAIL_KEY = "vedic_user_email";
@@ -409,6 +416,15 @@ interface AstroState {
   setViewMode: (mode: ViewMode) => void;
   activeVargaId: string;
   setActiveVargaId: (vargaId: string) => void;
+  searchTarget: SearchNavigationTarget | null;
+  navigateToTarget: (target: {
+    viewMode: ViewMode;
+    tab?: string;
+    subTab?: string;
+    vargaId?: string;
+    entityId?: string;
+  }) => void;
+  clearSearchTarget: () => void;
   setSelectedEntityId: (id: string | null) => void;
   setInspectorEntityId: (id: string | null) => void;
   chartRotationHouse: number;
@@ -506,6 +522,22 @@ export const useAstroStore = create<AstroState>((set, get) => ({
   viewMode: "kundli-north",
   activeVargaId: "D9",
   setActiveVargaId: (vargaId: string) => set({ activeVargaId: vargaId }),
+  searchTarget: null,
+  navigateToTarget: (target) =>
+    set((state) => ({
+      viewMode: target.viewMode,
+      activeVargaId: target.vargaId ?? state.activeVargaId,
+      selectedEntityId: target.entityId !== undefined ? target.entityId : state.selectedEntityId,
+      searchTarget: target.tab
+        ? {
+            viewMode: target.viewMode,
+            tab: target.tab,
+            subTab: target.subTab,
+            nonce: Date.now() + Math.random(),
+          }
+        : null,
+    })),
+  clearSearchTarget: () => set({ searchTarget: null }),
   selectedEntityId: null,
   inspectorEntityId: null,
   chartRotationHouse: 1,
