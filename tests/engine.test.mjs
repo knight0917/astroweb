@@ -1326,13 +1326,28 @@ test("Classical Multi-Dasha & Yogini Dasha Engine Verification", async () => {
 
   const result = evaluateMultiDashaSystems(natalEphem, new Date("2026-08-27T00:00:00Z"));
 
-  // 1. Yogini Timeline
+  // 1. Yogini Timeline (opening balance MD clips elapsed ADs; full MDs have 8 exact ADs)
   assert.ok(result.yoginiTimeline.length >= 24); // 3 complete 36y cycles
-  result.yoginiTimeline.forEach((md) => {
+  const birthMs = new Date(natalEphem.utcDate).getTime();
+  result.yoginiTimeline.forEach((md, idx) => {
     assert.ok(md.yogini.name);
     assert.ok(md.yogini.lord);
     assert.ok(md.durationYears > 0);
-    assert.strictEqual(md.antardashas.length, 8);
+    if (idx === 0) {
+      assert.ok(md.antardashas.length >= 1 && md.antardashas.length <= 8);
+      assert.strictEqual(md.antardashas[0].startDate.getTime(), birthMs);
+      assert.ok(Math.abs(md.antardashas[md.antardashas.length - 1].endDate.getTime() - md.endDate.getTime()) < 5);
+      // Remaining full ADs after the first clipped AD retain exact classical span (MD * AD / 36)
+      const msPerYear = 365.2425 * 24 * 60 * 60 * 1000;
+      for (let a = 1; a < md.antardashas.length; a++) {
+        const ad = md.antardashas[a];
+        const expectedYears = (md.yogini.durationYears * ad.yogini.durationYears) / 36;
+        const actualYears = (ad.endDate.getTime() - ad.startDate.getTime()) / msPerYear;
+        assert.ok(Math.abs(actualYears - expectedYears) < 1e-6, "Unelapsed opening AD must retain full classical duration");
+      }
+    } else {
+      assert.strictEqual(md.antardashas.length, 8);
+    }
   });
 
   // 2. Active Yogini
@@ -3347,23 +3362,33 @@ test("Classical Relationship, Love Affairs, Elopement & Yogini Dasha Engine Veri
   const { evaluateRelationshipAffairs, YOGINI_DASHAS } = await import("../src/engine/relationshipAffairsMaster.ts");
   const { calculateVedicEphemeris } = await import("../src/engine/ephemeris.ts");
 
-  // 1. Yogini Dasha static verification (36 years total)
+  // 1. Yogini Dasha static verification (36 years total & exact 27-nakshatra assignment)
   assert.strictEqual(YOGINI_DASHAS.length, 8);
   const totalYears = YOGINI_DASHAS.reduce((sum, y) => sum + y.years, 0);
   assert.strictEqual(totalYears, 36);
+  const allNaks = YOGINI_DASHAS.flatMap((y) => y.nakshatras);
+  assert.strictEqual(new Set(allNaks).size, 27);
+  assert.ok(YOGINI_DASHAS.find((y) => y.name === "Bhramari")?.nakshatras.includes("Anuradha"));
+  assert.ok(YOGINI_DASHAS.find((y) => y.name === "Bhadrika")?.nakshatras.includes("Jyeshtha"));
+  assert.ok(YOGINI_DASHAS.find((y) => y.name === "Ulka")?.nakshatras.includes("Mula"));
+  assert.ok(YOGINI_DASHAS.find((y) => y.name === "Siddha")?.nakshatras.includes("Purva Ashadha"));
+  assert.ok(YOGINI_DASHAS.find((y) => y.name === "Sankata")?.nakshatras.includes("Uttara Ashadha"));
 
-  // 2. Full Chart Evaluator
+  // 2. Full Chart Evaluator (active Yogini progresses to evaluationDate)
+  const { calculateYoginiDasha } = await import("../src/engine/dashaSystems.ts");
   const location = { cityName: "Varanasi", country: "India", latitude: 25.3176, longitude: 82.9739, timezoneOffsetHours: 5.5 };
   const ephem = calculateVedicEphemeris(new Date("1998-05-24T18:46:51.000Z"), location, "Lahiri", "WholeSign", "Mean");
+  const evalDate = new Date("2026-12-16T12:00:00.000Z");
 
-  const relReport = evaluateRelationshipAffairs(ephem, "male");
+  const relReport = evaluateRelationshipAffairs(ephem, "male", evalDate);
+  const expectedYogini = calculateYoginiDasha(new Date(ephem.utcDate), ephem.planets.Moon.siderealLongitude, evalDate);
   assert.ok(relReport);
   assert.ok(typeof relReport.isLoveMarriageLikely === "boolean");
   assert.ok(typeof relReport.isElopementRiskPresent === "boolean");
   assert.ok(relReport.sexualDesireSynthesis.length > 10);
   assert.ok(relReport.d9AffairsSynthesis.length > 10);
   assert.ok(relReport.activeYoginiDasha);
-  assert.ok(relReport.activeYoginiDasha.name);
+  assert.strictEqual(relReport.activeYoginiDasha.name, expectedYogini.activeYogini.mahadasha.name);
   assert.ok(relReport.tripleDashaMarriageConvergence.length > 20);
   assert.ok(relReport.executiveRelationshipSummary.length > 20);
 });

@@ -3,22 +3,21 @@
 import React, { useState, useMemo } from "react";
 import { useAstroStore } from "../store/useAstroStore";
 import { evaluateMultiDashaSystems, MultiDashaReport } from "../engine/dashaSystems";
+import { formatUtcDateToLocalParts } from "../engine/timeUtils";
 
 export default function DashaSystemsDeck() {
-  const { ephemeris, currentDate } = useAstroStore();
+  const { ephemeris, location } = useAstroStore();
   const [activeTab, setActiveTab] = useState<"active" | "timeline" | "conditional" | "triangulation">("active");
   const [selectedMdIdx, setSelectedMdIdx] = useState<number | null>(null);
 
+  const evalNow = useMemo(() => new Date(), [ephemeris.utcDate]);
+
   const report: MultiDashaReport = useMemo(() => {
-    return evaluateMultiDashaSystems(ephemeris, currentDate);
-  }, [ephemeris, currentDate]);
+    return evaluateMultiDashaSystems(ephemeris, evalNow);
+  }, [ephemeris, evalNow]);
 
   const formatDate = (d: Date) => {
-    return new Date(d).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
+    return formatUtcDateToLocalParts(d, location, "local").formattedDate;
   };
 
   return (
@@ -202,7 +201,7 @@ export default function DashaSystemsDeck() {
                           onClick={() => setSelectedMdIdx(selectedMdIdx === idx ? null : idx)}
                           className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-bold text-slate-200 cursor-pointer"
                         >
-                          {selectedMdIdx === idx ? "Hide ADs" : "View 8 ADs"}
+                          {selectedMdIdx === idx ? "Hide ADs" : `View ${md.antardashas.length} ADs`}
                         </button>
                       </td>
                     </tr>

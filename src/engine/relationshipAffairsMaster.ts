@@ -9,6 +9,7 @@
 import { EphemerisResult } from "./types";
 import { calculateShodashavargaChart } from "./shodashavarga";
 import { RASHI_NAMES } from "./constants";
+import { calculateYoginiDasha } from "./dashaSystems";
 
 export interface YoginiDashaEntry {
   name: string;
@@ -60,14 +61,18 @@ export const YOGINI_DASHAS: YoginiDashaEntry[] = [
   { name: "Mangala", sanskritName: "मंगला", lord: "Moon", years: 1, nakshatras: ["Ardra", "Chitra", "Shravana"] },
   { name: "Pingala", sanskritName: "पिंगला", lord: "Sun", years: 2, nakshatras: ["Punarvasu", "Swati", "Dhanishta"] },
   { name: "Dhanya", sanskritName: "धान्या", lord: "Jupiter", years: 3, nakshatras: ["Pushya", "Vishakha", "Shatabhisha"] },
-  { name: "Bhramari", sanskritName: "भ्रामरी", lord: "Mars", years: 4, nakshatras: ["Ashwini", "Ashlesha", "Jyeshtha", "Purva Bhadrapada"] },
-  { name: "Bhadrika", sanskritName: "भद्रिका", lord: "Mercury", years: 5, nakshatras: ["Bharani", "Magha", "Mula", "Uttara Bhadrapada"] },
-  { name: "Ulka", sanskritName: "उल्का", lord: "Saturn", years: 6, nakshatras: ["Krittika", "Purva Phalguni", "Purva Ashadha", "Revati"] },
-  { name: "Siddha", sanskritName: "सिद्धा", lord: "Venus", years: 7, nakshatras: ["Rohini", "Uttara Phalguni", "Uttara Ashadha"] },
-  { name: "Sankata", sanskritName: "संकटा", lord: "Rahu", years: 8, nakshatras: ["Mrigashira", "Hasta", "Anuradha"] },
+  { name: "Bhramari", sanskritName: "भ्रामरी", lord: "Mars", years: 4, nakshatras: ["Ashwini", "Ashlesha", "Anuradha", "Purva Bhadrapada"] },
+  { name: "Bhadrika", sanskritName: "भद्रिका", lord: "Mercury", years: 5, nakshatras: ["Bharani", "Magha", "Jyeshtha", "Uttara Bhadrapada"] },
+  { name: "Ulka", sanskritName: "उल्का", lord: "Saturn", years: 6, nakshatras: ["Krittika", "Purva Phalguni", "Mula", "Revati"] },
+  { name: "Siddha", sanskritName: "सिद्धा", lord: "Venus", years: 7, nakshatras: ["Rohini", "Uttara Phalguni", "Purva Ashadha"] },
+  { name: "Sankata", sanskritName: "संकटा", lord: "Rahu", years: 8, nakshatras: ["Mrigashira", "Hasta", "Uttara Ashadha"] },
 ];
 
-export function evaluateRelationshipAffairs(ephem: EphemerisResult, gender: "male" | "female" = "male"): RelationshipAffairsReport {
+export function evaluateRelationshipAffairs(
+  ephem: EphemerisResult,
+  gender: "male" | "female" = "male",
+  evaluationDate: Date = new Date()
+): RelationshipAffairsReport {
   const ascLon = ephem.ascendant.siderealLongitude;
   const ascSignIdx = Math.floor(ascLon / 30);
 
@@ -214,15 +219,12 @@ export function evaluateRelationshipAffairs(ephem: EphemerisResult, gender: "mal
     ? `D-9 2nd House holds ${d9H2Occupants.join(", ")}; requires conscious alignment of family values and speech etiquette.`
     : `D-9 2nd House reflects noble family culture (Sanskar) and wholesome lineage traditions.`;
 
-  // 6. Yogini Dasha
-  const moonNak = ephem.planets.Moon?.nakshatra.sanskritName || "Ardra";
-  let activeYoginiDasha = YOGINI_DASHAS[0];
-  for (const yd of YOGINI_DASHAS) {
-    if (yd.nakshatras.some((n) => moonNak.toLowerCase().includes(n.toLowerCase()))) {
-      activeYoginiDasha = yd;
-      break;
-    }
-  }
+  // 6. Active Yogini Dasha (progressed to evaluationDate via canonical engine)
+  const birthDate = new Date(ephem.utcDate);
+  const moonLon = ephem.planets.Moon?.siderealLongitude ?? 0;
+  const { activeYogini } = calculateYoginiDasha(birthDate, moonLon, evaluationDate);
+  const activeYoginiDasha =
+    YOGINI_DASHAS.find((yd) => yd.name === activeYogini.mahadasha.name) || YOGINI_DASHAS[0];
 
   const tripleDashaMarriageConvergence = `Marriage Timing Triangulation: Vimshottari 7th/Lagnesha + Jaimini Chara Dasha (DK connection) + Yogini Dasha of ${activeYoginiDasha.name} (${activeYoginiDasha.lord}) activates auspicious wedding muhurta windows.`;
 

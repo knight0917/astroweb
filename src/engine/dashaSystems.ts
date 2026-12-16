@@ -170,7 +170,9 @@ export function calculateYoginiDasha(
   const firstYoginiBalanceYears = firstYogini.durationYears * (1 - fractionElapsed);
 
   const timeline: YoginiMahadasha[] = [];
-  let currentStart = new Date(birthDate.getTime());
+  const MS_PER_YEAR = 365.2425 * 24 * 60 * 60 * 1000;
+  const birthMs = birthDate.getTime();
+  let currentStart = new Date(birthMs);
 
   // Generate 3 complete cycles (36 * 3 = 108 years)
   let yIdx = startYoginiIndex;
@@ -178,30 +180,37 @@ export function calculateYoginiDasha(
 
   for (let c = 0; c < 24; c++) {
     const yogini = YOGINI_LIST[yIdx];
-    const durYears = isFirst ? firstYoginiBalanceYears : yogini.durationYears;
-    const durMs = durYears * 365.2425 * 24 * 60 * 60 * 1000;
-    const currentEnd = new Date(currentStart.getTime() + durMs);
+    const fullYears = yogini.durationYears;
+    const elapsedYears = isFirst ? fullYears * fractionElapsed : 0;
+    const durYears = isFirst ? firstYoginiBalanceYears : fullYears;
+    const currentEndMs = currentStart.getTime() + durYears * MS_PER_YEAR;
+    const currentEnd = new Date(currentEndMs);
 
-    // Compute Antardashas for this MD
+    // Compute Antardashas from the full theoretical MD start so unelapsed ADs retain exact classical spans
     const antardashas: YoginiAntardasha[] = [];
-    let adStart = new Date(currentStart.getTime());
+    const theoreticalStartMs = isFirst ? birthMs - elapsedYears * MS_PER_YEAR : currentStart.getTime();
+    let adCursorMs = theoreticalStartMs;
 
     // 8 Antardashas start from the MD Yogini and follow the sequence
     for (let a = 0; a < 8; a++) {
       const adYogini = YOGINI_LIST[(yIdx + a) % 8];
-      // Formula: Duration_AD = (MD_Years * AD_Years) / 36
-      const adYears = (durYears * adYogini.durationYears) / 36;
-      const adDurMs = adYears * 365.2425 * 24 * 60 * 60 * 1000;
-      const adEnd = new Date(adStart.getTime() + adDurMs);
+      // Formula: Duration_AD = (Full_MD_Years * AD_Years) / 36
+      const adFullYears = (fullYears * adYogini.durationYears) / 36;
+      const adEndMs = adCursorMs + adFullYears * MS_PER_YEAR;
 
-      antardashas.push({
-        yogini: adYogini,
-        startDate: new Date(adStart),
-        endDate: new Date(adEnd),
-        durationMonths: Math.round(adYears * 12 * 10) / 10,
-      });
+      if (adEndMs > currentStart.getTime() + 1) {
+        const clampedStartMs = Math.max(adCursorMs, currentStart.getTime());
+        const clampedEndMs = a === 7 ? currentEndMs : adEndMs;
+        const actualYears = Math.max(0, (clampedEndMs - clampedStartMs) / MS_PER_YEAR);
+        antardashas.push({
+          yogini: adYogini,
+          startDate: new Date(clampedStartMs),
+          endDate: new Date(clampedEndMs),
+          durationMonths: Math.round(actualYears * 12 * 10) / 10,
+        });
+      }
 
-      adStart = new Date(adEnd);
+      adCursorMs = adEndMs;
     }
 
     timeline.push({
@@ -222,16 +231,31 @@ export function calculateYoginiDasha(
   let activeMD = timeline[0];
   let activeAD = activeMD.antardashas[0];
 
-  for (const md of timeline) {
-    if (targetTime >= md.startDate.getTime() && targetTime <= md.endDate.getTime()) {
-      activeMD = md;
-      for (const ad of md.antardashas) {
-        if (targetTime >= ad.startDate.getTime() && targetTime <= ad.endDate.getTime()) {
-          activeAD = ad;
-          break;
+  if (targetTime >= timeline[timeline.length - 1].endDate.getTime()) {
+    activeMD = timeline[timeline.length - 1];
+    activeAD = activeMD.antardashas[activeMD.antardashas.length - 1];
+  } else {
+    for (let m = 0; m < timeline.length; m++) {
+      const md = timeline[m];
+      const isLastMd = m === timeline.length - 1;
+      const inMd = isLastMd
+        ? targetTime >= md.startDate.getTime() && targetTime <= md.endDate.getTime()
+        : targetTime >= md.startDate.getTime() && targetTime < md.endDate.getTime();
+      if (inMd) {
+        activeMD = md;
+        for (let a = 0; a < md.antardashas.length; a++) {
+          const ad = md.antardashas[a];
+          const isLastAd = a === md.antardashas.length - 1;
+          const inAd = isLastAd
+            ? targetTime >= ad.startDate.getTime() && targetTime <= ad.endDate.getTime()
+            : targetTime >= ad.startDate.getTime() && targetTime < ad.endDate.getTime();
+          if (inAd) {
+            activeAD = ad;
+            break;
+          }
         }
+        break;
       }
-      break;
     }
   }
 
