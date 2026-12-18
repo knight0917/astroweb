@@ -6,8 +6,31 @@
  */
 import { createHmac, timingSafeEqual } from "crypto";
 
-const DEFAULT_TTL_DAYS = 30;
+export const SESSION_COOKIE_NAME = "purohit_session";
+export const SESSION_TTL_DAYS = 365;
+export const SESSION_MAX_AGE_SEC = SESSION_TTL_DAYS * 86_400;
+
+const DEFAULT_TTL_DAYS = SESSION_TTL_DAYS;
 const HEX_SIG_REGEX = /^[0-9a-f]{64}$/i;
+
+/**
+ * Verifies same-origin match when an Origin header is supplied (CSRF guard for cookie auth).
+ * Fails closed on malformed Origin headers.
+ */
+export function isSameOriginRequest(
+  originHeader: string | null | undefined,
+  hostHeader: string | null | undefined
+): boolean {
+  if (!originHeader) return true;
+  if (!hostHeader) return false;
+  try {
+    const originHost = new URL(originHeader).host.toLowerCase();
+    const expectedHost = hostHeader.split(",")[0].trim().toLowerCase();
+    return Boolean(originHost) && originHost === expectedHost;
+  } catch {
+    return false;
+  }
+}
 
 export function isHmacSecretConfigured(): boolean {
   return Boolean(process.env.EMAIL_HMAC_SECRET?.trim()) || process.env.NODE_ENV !== "production";

@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { signEmailToken, isHmacSecretConfigured } from "@/lib/emailToken";
+import {
+  signEmailToken,
+  isHmacSecretConfigured,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_DAYS,
+  SESSION_MAX_AGE_SEC,
+} from "@/lib/emailToken";
 import { normalizeEmail } from "@/lib/db";
 import { checkRateLimit, extractClientIp } from "@/lib/rateLimiter";
 
@@ -55,13 +61,23 @@ export async function POST(req: NextRequest) {
     }
 
     const normEmail = normalizeEmail(email);
-    const token = signEmailToken(normEmail, 30); // 30-day token
+    const token = signEmailToken(normEmail, SESSION_TTL_DAYS); // 365-day signed session token
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       token,
       email: normEmail,
-      expiresInDays: 30,
+      expiresInDays: SESSION_TTL_DAYS,
     });
+
+    response.cookies.set(SESSION_COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: SESSION_MAX_AGE_SEC,
+    });
+
+    return response;
   } catch (err: unknown) {
     if (err instanceof Error && err.message.includes("EMAIL_HMAC_SECRET")) {
       return NextResponse.json(

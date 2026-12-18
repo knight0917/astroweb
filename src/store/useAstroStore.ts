@@ -405,7 +405,7 @@ interface AstroState {
   setHouseSystem: (sys: HouseSystem) => void;
   setNodeType: (node: NodeType) => void;
   setGender: (gender: "male" | "female") => void;
-  setUserEmail: (email: string | null) => void;
+  setUserEmail: (email: string | null, autoSync?: boolean) => void;
   syncChartsWithDb: (customEmail?: string, autoLoad?: boolean) => Promise<BirthProfile[]>;
   setMatchmakingBoy: (data: Partial<MatchmakingProfileData>) => void;
   setMatchmakingGirl: (data: Partial<MatchmakingProfileData>) => void;
@@ -558,26 +558,31 @@ export const useAstroStore = create<AstroState>((set, get) => ({
     defaultNodeType
   ),
 
-  setUserEmail: (email) => {
+  setUserEmail: (email, autoSync = true) => {
     const clean = email?.trim().toLowerCase() || null;
     if (typeof window !== "undefined") {
+      const oldEmail = localStorage.getItem(STORAGE_USER_EMAIL_KEY)?.trim().toLowerCase() || null;
       if (clean) {
         localStorage.setItem(STORAGE_USER_EMAIL_KEY, clean);
-        if (!localStorage.getItem(STORAGE_USER_EMAIL_LINKED_AT_KEY)) {
+        if (oldEmail !== clean) {
+          localStorage.setItem(STORAGE_USER_EMAIL_LINKED_AT_KEY, String(Date.now()));
+          localStorage.removeItem(STORAGE_USER_EMAIL_EMPTY_SINCE_KEY);
+        } else if (!localStorage.getItem(STORAGE_USER_EMAIL_LINKED_AT_KEY)) {
           localStorage.setItem(STORAGE_USER_EMAIL_LINKED_AT_KEY, String(Date.now()));
         }
       } else {
-        const oldEmail = localStorage.getItem(STORAGE_USER_EMAIL_KEY);
         localStorage.removeItem(STORAGE_USER_EMAIL_KEY);
         localStorage.removeItem(STORAGE_USER_EMAIL_LINKED_AT_KEY);
         localStorage.removeItem(STORAGE_USER_EMAIL_EMPTY_SINCE_KEY);
         if (oldEmail) {
-          localStorage.removeItem(`vedic_chart_token_${oldEmail.toLowerCase().trim()}`);
+          localStorage.removeItem(`vedic_chart_token_${oldEmail}`);
         }
+        // Clear hardened HttpOnly session cookie on explicit disconnect
+        fetch("/api/auth/session", { method: "DELETE" }).catch(() => {});
       }
     }
     set({ userEmail: clean });
-    if (clean) {
+    if (clean && autoSync) {
       get().syncChartsWithDb(clean, true);
     }
   },
@@ -753,7 +758,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
             }
           }
 
-          // 15-Day Retention Tracking: Reset if charts present; record empty timestamp if 0
+          // 15-Day Retention Tracking: Only evaluate AFTER cloud DB confirms chart count
           if (mergedList.length > 0) {
             localStorage.removeItem(STORAGE_USER_EMAIL_EMPTY_SINCE_KEY);
           } else {
@@ -761,6 +766,7 @@ export const useAstroStore = create<AstroState>((set, get) => ({
             if (!rawEmpty) {
               localStorage.setItem(STORAGE_USER_EMAIL_EMPTY_SINCE_KEY, String(Date.now()));
             }
+            get().check15DayEmptyVaultPruning();
           }
 
           // Auto-load profile into active view if autoLoad is requested and profiles exist
@@ -1536,10 +1542,23 @@ export const useAstroStore = create<AstroState>((set, get) => ({
           .catch(() => {});
       }
 
-      // Background sync from DB if email is available
+      // Background sync from DB if email is available; otherwise try restoring from HttpOnly session cookie
       if (storedEmail) {
         get().syncChartsWithDb(storedEmail);
-        get().check15DayEmptyVaultPruning();
+      } else {
+        fetch("/api/auth/session", { cache: "no-store" })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (data?.authenticated && typeof data.email === "string" && data.email.trim()) {
+              const restored = data.email.trim().toLowerCase();
+              if (!get().userEmail) {
+                localStorage.setItem(STORAGE_USER_EMAIL_KEY, restored);
+                set({ userEmail: restored });
+                get().syncChartsWithDb(restored, !rawActive || isTargetLive);
+              }
+            }
+          })
+          .catch(() => {});
       }
     } catch (_) {}
   },

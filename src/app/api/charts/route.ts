@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getChartsByEmail, saveChart, updateChart, deleteChart, normalizeEmail, findExistingChartByEmailAndData, StoredBirthChart } from "@/lib/db";
-import { verifyEmailToken, isHmacSecretConfigured } from "@/lib/emailToken";
+import {
+  verifyEmailToken,
+  isHmacSecretConfigured,
+  isSameOriginRequest,
+  SESSION_COOKIE_NAME,
+} from "@/lib/emailToken";
 import { checkRateLimit, extractClientIp } from "@/lib/rateLimiter";
 
 export const dynamic = "force-dynamic";
@@ -17,10 +22,21 @@ function resolveVerifiedEmail(req: NextRequest, claimedEmail: string, isReadOnly
   const normClaimed = normalizeEmail(claimedEmail);
   if (!normClaimed || normClaimed.length > 254) return null;
 
-  const token = req.headers.get("x-chart-token")?.trim();
+  const headerToken = req.headers.get("x-chart-token")?.trim();
+  const cookieToken = !headerToken ? req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim() : undefined;
+  const token = headerToken || cookieToken;
 
   if (!token) {
     return isReadOnly ? normClaimed : null;
+  }
+
+  // Enforce same-origin check on cookie-authenticated write mutations (CSRF protection)
+  if (!headerToken && cookieToken && !isReadOnly) {
+    const origin = req.headers.get("origin");
+    const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+    if (!isSameOriginRequest(origin, host)) {
+      return null;
+    }
   }
 
   const verifiedEmail = verifyEmailToken(token);

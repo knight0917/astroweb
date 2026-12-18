@@ -1240,7 +1240,11 @@ export default function TimeTravelSlider() {
                       onClick={async () => {
                         setIsSavingChart(true);
                         try {
-                          const profiles = await syncChartsWithDb(saveEmail.trim() || userEmail || undefined, true);
+                          const targetEmail = (saveEmail.trim() || userEmail || "").trim().toLowerCase();
+                          if (targetEmail) {
+                            setUserEmail(targetEmail, false);
+                          }
+                          const profiles = await syncChartsWithDb(targetEmail || undefined, true);
                           const loaded = profiles?.find((p) => p.isDefault) || profiles?.[0];
                           setSaveToast(loaded ? `✓ Restored and loaded "${loaded.name}" (${loaded.dob} ${loaded.time})!` : "✓ Charts synchronized!");
                           setTimeout(() => setSaveToast(""), 4000);
@@ -1396,7 +1400,7 @@ export default function TimeTravelSlider() {
                     onKeyDown={async (e) => {
                       if (e.key === "Enter" && syncEmailInput.trim()) {
                         const email = syncEmailInput.trim().toLowerCase();
-                        setUserEmail(email);
+                        setUserEmail(email, false);
                         setSyncEmailInput("");
                         try {
                           const profiles = await syncChartsWithDb(email, true);
@@ -1419,7 +1423,7 @@ export default function TimeTravelSlider() {
                     onClick={async () => {
                       if (syncEmailInput.trim()) {
                         const email = syncEmailInput.trim().toLowerCase();
-                        setUserEmail(email);
+                        setUserEmail(email, false);
                         setSyncEmailInput("");
                         try {
                           const profiles = await syncChartsWithDb(email, true);

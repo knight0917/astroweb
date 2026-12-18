@@ -11616,3 +11616,39 @@ test("Phase 87: Website-Wide Deep Search (Ctrl+K) Indexing, Ranking & Deep-Link 
   assert.strictEqual(useAstroStore.getState().searchTarget, null);
   useAstroStore.getState().setViewMode("kundli-north");
 });
+
+test("Phase 88: Persistent HttpOnly Session Token, Same-Origin CSRF Guard & Retention Safety", async () => {
+  const {
+    SESSION_COOKIE_NAME,
+    SESSION_TTL_DAYS,
+    SESSION_MAX_AGE_SEC,
+    isSameOriginRequest,
+    signEmailToken,
+    verifyEmailToken,
+  } = await import("../src/lib/emailToken.ts");
+  const { evaluate15DayEmptyVaultRetention } = await import("../src/store/useAstroStore.ts");
+
+  // 1. Cookie config invariants
+  assert.strictEqual(SESSION_COOKIE_NAME, "purohit_session");
+  assert.strictEqual(SESSION_TTL_DAYS, 365);
+  assert.strictEqual(SESSION_MAX_AGE_SEC, 365 * 86_400);
+
+  // 2. 365-day signed token round-trip & tamper rejection
+  const token = signEmailToken("TestUser@Example.com", SESSION_TTL_DAYS);
+  assert.strictEqual(verifyEmailToken(token), "testuser@example.com");
+  const tampered = token.slice(0, -1) + (token.endsWith("A") ? "B" : "A");
+  assert.strictEqual(verifyEmailToken(tampered), null);
+
+  // 3. Same-origin CSRF guard
+  assert.strictEqual(isSameOriginRequest(null, "app.example.com"), true);
+  assert.strictEqual(isSameOriginRequest("https://app.example.com", "app.example.com"), true);
+  assert.strictEqual(isSameOriginRequest("https://APP.example.com", "app.example.com, proxy.internal"), true);
+  assert.strictEqual(isSameOriginRequest("https://evil.example.com", "app.example.com"), false);
+  assert.strictEqual(isSameOriginRequest("not-a-valid-url", "app.example.com"), false);
+  assert.strictEqual(isSameOriginRequest("https://app.example.com", null), false);
+
+  // 4. Empty-vault retention never prunes when charts exist
+  const twentyDaysAgo = Date.now() - 20 * 86_400_000;
+  assert.strictEqual(evaluate15DayEmptyVaultRetention(twentyDaysAgo, 1).isPruned, false);
+  assert.strictEqual(evaluate15DayEmptyVaultRetention(twentyDaysAgo, 0).isPruned, true);
+});
