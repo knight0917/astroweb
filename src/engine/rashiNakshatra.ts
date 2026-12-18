@@ -1,5 +1,6 @@
 import { RASHIS, NAKSHATRAS } from "./constants";
 import type { RashiInfo, NakshatraInfo, HouseSystem } from "./types";
+import { getSripatiHouse } from "./bhavaChalit";
 
 export function getRashi(longitude: number): RashiInfo {
   const normLon = ((longitude % 360) + 360) % 360;
@@ -24,7 +25,8 @@ export function getNakshatra(longitude: number): NakshatraInfo {
 export function getHouse(
   longitude: number,
   ascendantLongitude: number,
-  system: HouseSystem = "WholeSign"
+  system: HouseSystem = "WholeSign",
+  mcLongitude?: number
 ): number {
   const normLon = ((longitude % 360) + 360) % 360;
   const normAsc = ((ascendantLongitude % 360) + 360) % 360;
@@ -32,6 +34,8 @@ export function getHouse(
     const planetRashi = Math.min(11, Math.floor(normLon / 30));
     const ascRashi = Math.min(11, Math.floor(normAsc / 30));
     return ((planetRashi - ascRashi + 12) % 12) + 1;
+  } else if (system === "Sripati" && typeof mcLongitude === "number" && Number.isFinite(mcLongitude)) {
+    return getSripatiHouse(normLon, normAsc, mcLongitude, "sripati");
   } else {
     const diff = (normLon - normAsc + 360) % 360;
     return Math.min(12, Math.floor(diff / 30) + 1);

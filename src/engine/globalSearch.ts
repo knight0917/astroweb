@@ -431,6 +431,28 @@ function buildStaticSearchCatalog(): GlobalSearchItem[] {
     viewMode: "shodashavarga",
     vargaId: "RTN",
   });
+  items.push({
+    id: "varga:KL",
+    title: "KL — Karakamsha Lagna",
+    desc: "Atmakaraka D9 Navamsha sign as House 1 with D1 projection / D9 Swamsha toggle, Ishta & Dharma Devata",
+    kind: "varga",
+    breadcrumb: "16 Vargas › Cross-Varga",
+    badge: "KL",
+    keywords: "kl karakamsha karkamsha lagna swamsha atmakaraka ishta devata dharma devata jaimini d9",
+    viewMode: "shodashavarga",
+    vargaId: "KL",
+  });
+  items.push({
+    id: "varga:BC",
+    title: "BC — Bhava Chalit (Sripati)",
+    desc: "True Sripati (Porphyry) & Equal-Midpoint house cusps, Bhava Madhyas/Sandhis & D1-to-Chalit planet shifts",
+    kind: "varga",
+    breadcrumb: "16 Vargas › Cross-Varga",
+    badge: "BC",
+    keywords: "bc bhava chalit chalita sripati porphyry cusp sandhi madhya house shift unequal",
+    viewMode: "shodashavarga",
+    vargaId: "BC",
+  });
 
   // 6. Ashtakavarga Hub Tabs & Diagnostic Sub-Tabs
   const avEntries: { tab: string; subTab?: string; title: string; desc: string; keywords: string }[] = [
@@ -552,7 +574,7 @@ function buildStaticSearchCatalog(): GlobalSearchItem[] {
       kind: "action",
       breadcrumb: "Quick Action",
       badge: "Config",
-      keywords: "settings config lahiri kp raman tropical mean node true node placidus whole sign sripati equal location gps",
+      keywords: "settings config lahiri kp raman tropical mean node true node whole sign sripati equal bhava chalit location gps",
       actionId: "settings",
     },
     {

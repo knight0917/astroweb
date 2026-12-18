@@ -11652,3 +11652,102 @@ test("Phase 88: Persistent HttpOnly Session Token, Same-Origin CSRF Guard & Rete
   assert.strictEqual(evaluate15DayEmptyVaultRetention(twentyDaysAgo, 1).isPruned, false);
   assert.strictEqual(evaluate15DayEmptyVaultRetention(twentyDaysAgo, 0).isPruned, true);
 });
+
+test("Phase 90: True Sripati Bhava Chalita Engine, HouseSystem Integration & BC Search", async () => {
+  const {
+    calculateSripatiMadhyasAndSandhis,
+    getSripatiHouse,
+    calculateBhavaChalitChart,
+  } = await import("../src/engine/bhavaChalit.ts");
+  const { calculateVedicEphemeris } = await import("../src/engine/ephemeris.ts");
+  const { STATIC_SEARCH_CATALOG, runGlobalSearch } = await import("../src/engine/globalSearch.ts");
+
+  const angularDiff = (a, b) => Math.abs((((a - b + 540) % 360) - 180));
+
+  // 1. Sripati quadrant trisection & Equal-Midpoint geometry
+  const sripati = calculateSripatiMadhyasAndSandhis(15, 290, "sripati");
+  assert.ok(angularDiff(sripati.madhyas[0], 15) < 1e-9, "H1 Madhya must equal Ascendant");
+  assert.ok(angularDiff(sripati.madhyas[3], 110) < 1e-9, "H4 Madhya must equal IC");
+  assert.ok(angularDiff(sripati.madhyas[6], 195) < 1e-9, "H7 Madhya must equal Descendant");
+  assert.ok(angularDiff(sripati.madhyas[9], 290) < 1e-9, "H10 Madhya must equal MC");
+  const totalSpan = sripati.spans.reduce((acc, s) => acc + s, 0);
+  assert.ok(Math.abs(totalSpan - 360) < 1e-9, "Sripati bhava spans must sum to 360°");
+
+  const eq = calculateSripatiMadhyasAndSandhis(15, 290, "equal_chalit");
+  assert.ok(angularDiff(eq.madhyas[0], 15) < 1e-9);
+  assert.ok(angularDiff(eq.sandhiCusps[0], 0) < 1e-9, "Equal H1 Sandhi must sit 15° before Asc");
+  for (const span of eq.spans) {
+    assert.ok(Math.abs(span - 30) < 1e-9, "Equal-Midpoint spans must all be 30°");
+  }
+
+  // 2. Polar / degenerate latitude fallback guard
+  const degenerate = calculateSripatiMadhyasAndSandhis(10, 10.5, "sripati");
+  for (const span of degenerate.spans) {
+    assert.ok(Math.abs(span - 30) < 1e-9, "Degenerate MC/Asc order must fall back to 30° equal spans");
+  }
+
+  // 3. Wrap-around boundary check across 359.5° / 0.5°
+  assert.strictEqual(getSripatiHouse(359.5, 2, 272, "equal_chalit"), 1);
+  assert.strictEqual(getSripatiHouse(0.5, 2, 272, "equal_chalit"), 1);
+  assert.strictEqual(getSripatiHouse(346.5, 2, 272, "equal_chalit"), 12);
+  assert.strictEqual(getSripatiHouse(17.5, 2, 272, "equal_chalit"), 2);
+
+  // 4. Full ephemeris integration for HouseSystem = "Sripati"
+  const ephem = calculateVedicEphemeris(
+    new Date("1999-09-17T12:59:25.000Z"),
+    {
+      cityName: "Prayagraj",
+      latitude: 25.4358,
+      longitude: 81.8463,
+      timezoneOffsetHours: 5.5,
+      elevation: 98,
+    },
+    "Lahiri",
+    "Sripati",
+    "Mean"
+  );
+  assert.strictEqual(ephem.houses.system, "Sripati");
+  const expectedCusps = calculateSripatiMadhyasAndSandhis(
+    ephem.ascendant.siderealLongitude,
+    ephem.midheaven.siderealLongitude,
+    "sripati"
+  );
+  for (let i = 0; i < 12; i++) {
+    assert.ok(
+      angularDiff(ephem.houses.cusps[i], expectedCusps.sandhiCusps[i]) < 1e-6,
+      `H${i + 1} cusp must match Sripati sandhi`
+    );
+  }
+  const classicalPlanets = Object.values(ephem.planets).filter((p) => !p.isModernPlanet);
+  assert.strictEqual(classicalPlanets.length, 9);
+  for (const p of classicalPlanets) {
+    const expectedHouse = getSripatiHouse(
+      p.siderealLongitude,
+      ephem.ascendant.siderealLongitude,
+      ephem.midheaven.siderealLongitude,
+      "sripati"
+    );
+    assert.strictEqual(p.house, expectedHouse, `${p.name} house must match Sripati placement`);
+  }
+
+  // 5. calculateBhavaChalitChart invariants
+  const bc = calculateBhavaChalitChart(ephem, "sripati", false, false);
+  assert.strictEqual(bc.entities.length, 9);
+  const occupantCount = Object.values(bc.houseOccupants).reduce((acc, list) => acc + list.length, 0);
+  assert.strictEqual(occupantCount, 9);
+  let manualShiftCount = 0;
+  for (const e of bc.entities) {
+    assert.strictEqual(e.shifted === "same", e.d1House === e.chalitHouse);
+    if (e.shifted !== "same") manualShiftCount += 1;
+  }
+  assert.strictEqual(bc.shiftedCount, manualShiftCount);
+
+  // 6. Global search discovery for BC & KL (and removed unimplemented placidus keyword)
+  const bcHits = runGlobalSearch(STATIC_SEARCH_CATALOG, "bhava chalit");
+  assert.ok(bcHits.some((h) => h.viewMode === "shodashavarga" && h.vargaId === "BC"));
+  const sripatiHits = runGlobalSearch(STATIC_SEARCH_CATALOG, "sripati");
+  assert.ok(sripatiHits.some((h) => h.viewMode === "shodashavarga" && h.vargaId === "BC"));
+  const klHits = runGlobalSearch(STATIC_SEARCH_CATALOG, "karakamsha");
+  assert.ok(klHits.some((h) => h.viewMode === "shodashavarga" && h.vargaId === "KL"));
+  assert.ok(!runGlobalSearch(STATIC_SEARCH_CATALOG, "placidus").some((h) => h.id === "action:settings"));
+});

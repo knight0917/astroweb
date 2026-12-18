@@ -16,9 +16,15 @@ import {
   generateVargaAshtakavargaReport,
   PlanetVargaBinduEntry,
 } from "../engine/vargaAshtakavarga";
+import { analyzeKarakamsha } from "../engine/jaimini";
+import {
+  calculateBhavaChalitChart,
+  type BhavaChalitMethod,
+} from "../engine/bhavaChalit";
+import { formatDMS } from "../engine/rashiNakshatra";
 import UpagrahaToggleButton from "./UpagrahaToggleButton";
 
-export type VargaViewId = VargaId | "RTN";
+export type VargaViewId = VargaId | "RTN" | "KL" | "BC";
 
 const CLASSICAL_9_PLANETS = new Set([
   "Sun",
@@ -53,8 +59,10 @@ export default function ShodashavargaView() {
   });
   const [chartType, setChartType] = useState<"north" | "south">("north");
   const [goelD1Overlay, setGoelD1Overlay] = useState<boolean>(false);
-  const [categoryFilter, setCategoryFilter] = useState<"ALL" | "Shadvarga" | "Saptavarga" | "Dashavarga" | "RTN">("ALL");
+  const [categoryFilter, setCategoryFilter] = useState<"ALL" | "Shadvarga" | "Saptavarga" | "Dashavarga" | "RTN" | "KL" | "BC">("ALL");
   const [rtnLayerFilter, setRtnLayerFilter] = useState<"all" | "d9" | "d1">("all");
+  const [klPlanetSource, setKlPlanetSource] = useState<"d1" | "d9">("d1");
+  const [chalitMethod, setChalitMethod] = useState<BhavaChalitMethod>("sripati");
   const [selectedRfHouse, setSelectedRfHouse] = useState<number | null>(7);
 
   const nativeAge = useMemo(() => {
@@ -77,6 +85,8 @@ export default function ShodashavargaView() {
   };
 
   const isRtnMode = selectedVarga === "RTN";
+  const isKlMode = selectedVarga === "KL";
+  const isBcMode = selectedVarga === "BC";
 
   const transitEphemeris = useMemo(() => {
     return calculateVedicEphemeris(new Date(), location, ayanamsha, houseSystem, nodeType);
@@ -86,13 +96,25 @@ export default function ShodashavargaView() {
     return evaluateRashiTulyaNavamsha(ephemeris, transitEphemeris, nativeAge);
   }, [ephemeris, transitEphemeris, nativeAge]);
 
+  const karakamsha = useMemo(() => {
+    return analyzeKarakamsha(ephemeris);
+  }, [ephemeris]);
+
+  const bhavaChalit = useMemo(() => {
+    return calculateBhavaChalitChart(ephemeris, chalitMethod, showUpagrahas, showModernPlanets);
+  }, [ephemeris, chalitMethod, showUpagrahas, showModernPlanets]);
+
   const vargaChart = useMemo(() => {
-    const vId: VargaId = isRtnMode ? "D9" : (selectedVarga as VargaId);
+    const vId: VargaId = isRtnMode || isKlMode || isBcMode ? "D1" : (selectedVarga as VargaId);
     return calculateShodashavargaChart(ephemeris, vId, showUpagrahas, showModernPlanets);
-  }, [ephemeris, selectedVarga, isRtnMode, showUpagrahas, showModernPlanets]);
+  }, [ephemeris, selectedVarga, isRtnMode, isKlMode, isBcMode, showUpagrahas, showModernPlanets]);
 
   const d1Chart = useMemo(() => {
     return calculateShodashavargaChart(ephemeris, "D1", showUpagrahas, showModernPlanets);
+  }, [ephemeris, showUpagrahas, showModernPlanets]);
+
+  const d9ChartForKl = useMemo(() => {
+    return calculateShodashavargaChart(ephemeris, "D9", showUpagrahas, showModernPlanets);
   }, [ephemeris, showUpagrahas, showModernPlanets]);
 
   const d10CareerAnalysis = useMemo(() => {
@@ -102,7 +124,7 @@ export default function ShodashavargaView() {
 
   const avResult = useMemo(() => calculateAshtakavarga(ephemeris), [ephemeris]);
 
-  const activeGoelVargaId: VargaId = isRtnMode ? "D9" : (selectedVarga as VargaId);
+  const activeGoelVargaId: VargaId = isRtnMode || isKlMode ? "D9" : isBcMode ? "D1" : (selectedVarga as VargaId);
 
   const vargaGoelMaster = useMemo(() => {
     return generateVargaAshtakavargaReport(ephemeris, avResult);
@@ -116,8 +138,30 @@ export default function ShodashavargaView() {
     return map;
   }, [vargaGoelReport]);
 
-  const isGoelOverlayActive = !isRtnMode && selectedVarga !== "D1" && goelD1Overlay;
+  const isGoelOverlayActive = !isRtnMode && !isKlMode && !isBcMode && selectedVarga !== "D1" && goelD1Overlay;
   const d1AscRashiIndex = ((Math.floor(ephemeris.ascendant.siderealLongitude / 30) % 12) + 12) % 12;
+
+  const klHouseOccupants = useMemo(() => {
+    if (!isKlMode) return null;
+    const baseSign = karakamsha.karakamshaRashi.index;
+    const sourceEntities = klPlanetSource === "d9" ? d9ChartForKl.entities : d1Chart.entities;
+    const map: Record<number, typeof sourceEntities> = {};
+    for (let h = 1; h <= 12; h++) map[h] = [];
+    sourceEntities.forEach((e) => {
+      const klHouse = ((e.vargaSignIndex - baseSign + 12) % 12) + 1;
+      map[klHouse].push({ ...e, house: klHouse });
+    });
+    return map;
+  }, [isKlMode, klPlanetSource, karakamsha, d1Chart.entities, d9ChartForKl.entities]);
+
+  const klTableEntities = useMemo(() => {
+    if (!klHouseOccupants) return [];
+    const rows: typeof d1Chart.entities = [];
+    for (let h = 1; h <= 12; h++) {
+      rows.push(...(klHouseOccupants[h] || []));
+    }
+    return rows;
+  }, [klHouseOccupants]);
 
   const d1AlignedOccupants = useMemo(() => {
     if (!isGoelOverlayActive) return null;
@@ -133,7 +177,7 @@ export default function ShodashavargaView() {
   const allVargas = Object.values(VARGA_DEFINITIONS);
 
   const filteredVargas = useMemo(() => {
-    if (categoryFilter === "ALL" || categoryFilter === "RTN") return allVargas;
+    if (categoryFilter === "ALL" || categoryFilter === "RTN" || categoryFilter === "KL" || categoryFilter === "BC") return allVargas;
     return allVargas.filter((v) => {
       if (categoryFilter === "Shadvarga") return v.category === "Shadvarga";
       if (categoryFilter === "Saptavarga") return v.category === "Shadvarga" || v.category === "Saptavarga";
@@ -143,10 +187,11 @@ export default function ShodashavargaView() {
     });
   }, [categoryFilter, allVargas]);
 
-  const ascRashiIndex =
-    isRtnMode || isGoelOverlayActive
-      ? d1AscRashiIndex
-      : vargaChart.ascendant.vargaSignIndex;
+  const ascRashiIndex = isKlMode
+    ? karakamsha.karakamshaRashi.index
+    : isRtnMode || isBcMode || isGoelOverlayActive
+    ? d1AscRashiIndex
+    : vargaChart.ascendant.vargaSignIndex;
 
   const getNorthRashiNum = (houseNum: number) => {
     return ((ascRashiIndex + (houseNum - 1)) % 12) + 1;
@@ -316,8 +361,55 @@ export default function ShodashavargaView() {
       );
     }
 
+    if (isBcMode) {
+      const bcList = bhavaChalit.houseOccupants[houseNum] || [];
+      if (bcList.length === 0) return null;
+      const count = bcList.length;
+      const badgeStyle =
+        count >= 5
+          ? "text-[8px] px-1 py-0.5"
+          : count >= 3
+          ? "text-[9px] px-1.5 py-0.5"
+          : "text-[10.5px] px-2 py-0.5";
+
+      return (
+        <div className="flex flex-wrap gap-1 justify-center items-center w-full max-w-full p-1 overflow-visible">
+          {bcList.map((e) => {
+            const isSelected = selectedEntityId === e.id;
+            const hasShift = e.shifted !== "same";
+            return (
+              <button
+                key={e.id}
+                onClick={() => setSelectedEntityId(e.id)}
+                className={`${badgeStyle} rounded-md font-extrabold flex items-center gap-0.5 transition-all hover:scale-110 shadow-sm cursor-pointer ${
+                  isSelected
+                    ? "bg-amber-400 text-slate-950 ring-2 ring-white scale-105"
+                    : hasShift
+                    ? "bg-teal-950/95 text-teal-200 border border-teal-400 shadow-teal-500/20"
+                    : e.isUpagraha
+                    ? "bg-purple-950/90 text-purple-200 border border-purple-600/60"
+                    : "bg-slate-800/95 text-amber-200 border border-slate-700 hover:border-teal-400/60"
+                }`}
+                title={`${e.name}: ${e.rashi.englishName} ${e.degInSign.toFixed(2)}° • D1 H${e.d1House} → Chalit H${e.chalitHouse}${hasShift ? " (SHIFTED)" : ""}`}
+              >
+                <span>{e.name.substring(0, 2)}</span>
+                {e.isRetro && <span className="text-[7px] text-rose-400">R</span>}
+                {hasShift && (
+                  <span className="text-[7px] font-mono text-teal-300">
+                    {e.shifted === "back" ? "←" : "→"}{e.d1House}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
+
     const list =
-      isGoelOverlayActive && d1AlignedOccupants
+      isKlMode && klHouseOccupants
+        ? klHouseOccupants[houseNum] || []
+        : isGoelOverlayActive && d1AlignedOccupants
         ? d1AlignedOccupants[houseNum] || []
         : vargaChart.houseOccupants[houseNum] || [];
     if (list.length === 0) return null;
@@ -404,30 +496,46 @@ export default function ShodashavargaView() {
           </p>
         </div>
 
-        {/* Category Filter Pills including Rashi Tulya Navamsha */}
+        {/* Category Filter Pills including RTN, Karakamsha Lagna & Bhava Chalit */}
         <div className="flex flex-wrap items-center gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800 text-xs max-w-full">
-          {(["ALL", "Shadvarga", "Saptavarga", "Dashavarga", "RTN"] as const).map((cat) => {
-            const isActive = categoryFilter === cat || (cat === "RTN" && isRtnMode);
+          {(["ALL", "Shadvarga", "Saptavarga", "Dashavarga", "RTN", "KL", "BC"] as const).map((cat) => {
+            const isActive =
+              categoryFilter === cat ||
+              (cat === "RTN" && isRtnMode) ||
+              (cat === "KL" && isKlMode) ||
+              (cat === "BC" && isBcMode);
             return (
               <button
                 key={cat}
                 onClick={() => {
                   setCategoryFilter(cat);
                   if (cat === "RTN") handleSelectVarga("RTN");
-                  else if (isRtnMode) handleSelectVarga("D9");
+                  else if (cat === "KL") handleSelectVarga("KL");
+                  else if (cat === "BC") handleSelectVarga("BC");
+                  else if (isRtnMode || isKlMode || isBcMode) handleSelectVarga("D9");
                 }}
                 className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer flex items-center gap-1 ${
                   isActive
-                    ? "bg-amber-500 text-slate-950 shadow"
+                    ? cat === "KL"
+                      ? "bg-indigo-500 text-white shadow"
+                      : cat === "BC"
+                      ? "bg-teal-500 text-slate-950 shadow"
+                      : "bg-amber-500 text-slate-950 shadow"
                     : "text-slate-400 hover:text-slate-200"
                 }`}
               >
                 {cat === "RTN" && <span>🌸</span>}
+                {cat === "KL" && <span>🕉️</span>}
+                {cat === "BC" && <span>🏛️</span>}
                 <span>
                   {cat === "ALL"
                     ? "All 16 Vargas"
                     : cat === "RTN"
                     ? "Rashi Tulya Navamsha (RTN)"
+                    : cat === "KL"
+                    ? "Karakamsha (KL)"
+                    : cat === "BC"
+                    ? "Bhava Chalit (BC)"
                     : `${cat}`}
                 </span>
               </button>
@@ -465,6 +573,64 @@ export default function ShodashavargaView() {
               </span>
             </div>
             <span className="text-[10px] opacity-90 truncate max-w-[120px]">Rashi Tulya Nav.</span>
+          </button>
+
+          {/* Dedicated Karakamsha Lagna (KL) Button in Carousel */}
+          <button
+            onClick={() => {
+              handleSelectVarga("KL");
+              setCategoryFilter("KL");
+            }}
+            className={`snap-item px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition-all flex flex-col items-start gap-0.5 border cursor-pointer ${
+              isKlMode
+                ? "bg-gradient-to-r from-indigo-500 to-violet-500 text-white border-indigo-300 shadow-lg shadow-indigo-500/25 scale-105"
+                : "bg-indigo-950/40 hover:bg-indigo-900/60 text-indigo-200 border-indigo-500/40"
+            }`}
+            title={`Karakamsha Lagna (KL): Atmakaraka ${karakamsha.atmakaraka.planetName}'s D9 sign (${karakamsha.karakamshaRashi.englishName}) as House 1`}
+          >
+            <div className="flex items-center gap-1.5 w-full justify-between">
+              <span className="font-extrabold text-sm flex items-center gap-1">
+                <span>🕉️</span>
+                <span>KL</span>
+              </span>
+              <span
+                className={`text-[9px] px-1.5 py-0.2 rounded font-mono ${
+                  isKlMode ? "bg-slate-950 text-indigo-200" : "bg-indigo-900/80 text-indigo-200"
+                }`}
+              >
+                AK → D9
+              </span>
+            </div>
+            <span className="text-[10px] opacity-90 truncate max-w-[120px]">Karakamsha Lagna</span>
+          </button>
+
+          {/* Dedicated Bhava Chalita (BC) Button in Carousel */}
+          <button
+            onClick={() => {
+              handleSelectVarga("BC");
+              setCategoryFilter("BC");
+            }}
+            className={`snap-item px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-xl text-xs font-bold transition-all flex flex-col items-start gap-0.5 border cursor-pointer ${
+              isBcMode
+                ? "bg-gradient-to-r from-teal-500 to-emerald-500 text-slate-950 border-teal-200 shadow-lg shadow-teal-500/25 scale-105"
+                : "bg-teal-950/40 hover:bg-teal-900/60 text-teal-200 border-teal-500/40"
+            }`}
+            title="Bhava Chalita (Sripati Paddhati / Equal Midpoint): True house cusps & D1 → Chalit planet shifts"
+          >
+            <div className="flex items-center gap-1.5 w-full justify-between">
+              <span className="font-extrabold text-sm flex items-center gap-1">
+                <span>🏛️</span>
+                <span>BC</span>
+              </span>
+              <span
+                className={`text-[9px] px-1.5 py-0.2 rounded font-mono ${
+                  isBcMode ? "bg-slate-950 text-teal-300" : "bg-teal-900/80 text-teal-200"
+                }`}
+              >
+                {bhavaChalit.shiftedCount} Shift
+              </span>
+            </div>
+            <span className="text-[10px] opacity-90 truncate max-w-[120px]">Bhava Chalit</span>
           </button>
 
           {filteredVargas.map((v) => {
@@ -539,6 +705,10 @@ export default function ShodashavargaView() {
                 <h3 className="font-extrabold text-slate-100 text-sm sm:text-base">
                   {isRtnMode
                     ? "🌸 Rashi Tulya Navamsha (RTN) — Cross-Varga Projection"
+                    : isKlMode
+                    ? `🕉️ Karakamsha Lagna (KL) — ${klPlanetSource === "d9" ? "D9 Swamsha View" : "D1 Rashi Projection"}`
+                    : isBcMode
+                    ? `🏛️ Bhava Chalita (BC) — ${chalitMethod === "sripati" ? "Sripati Paddhati (Porphyry)" : "Equal Midpoint (±15°)"}`
                     : `${vargaChart.varga.id} — ${vargaChart.varga.name} (${vargaChart.varga.sanskritName})`}
                 </h3>
               </div>
@@ -552,6 +722,34 @@ export default function ShodashavargaView() {
                     • D-9 Soul Core:{" "}
                     <span className="text-amber-300 font-bold font-mono">
                       {rtnResult.d9LagnaRashi.englishName}
+                    </span>
+                  </span>
+                ) : isBcMode ? (
+                  <span>
+                    Asc (H1 Madhya):{" "}
+                    <span className="text-teal-300 font-bold font-mono">
+                      {RASHIS[Math.floor(bhavaChalit.ascendantLongitude / 30)].englishName}{" "}
+                      {formatDMS(bhavaChalit.ascendantLongitude % 30)}
+                    </span>{" "}
+                    • MC (H10 Madhya):{" "}
+                    <span className="text-amber-300 font-bold font-mono">
+                      {RASHIS[Math.floor(bhavaChalit.midheavenLongitude / 30)].englishName}{" "}
+                      {formatDMS(bhavaChalit.midheavenLongitude % 30)}
+                    </span>
+                  </span>
+                ) : isKlMode ? (
+                  <span>
+                    KL Sign:{" "}
+                    <span className="text-emerald-400 font-bold font-mono">
+                      {karakamsha.karakamshaRashi.englishName} ({karakamsha.karakamshaRashi.sanskritName})
+                    </span>{" "}
+                    • AK:{" "}
+                    <span className="text-amber-300 font-bold font-mono">
+                      {karakamsha.atmakaraka.symbol} {karakamsha.atmakaraka.planetName} ({karakamsha.atmakaraka.degreesInSign.toFixed(2)}°)
+                    </span>{" "}
+                    • Swamsha (D9 Lagna):{" "}
+                    <span className="text-indigo-300 font-bold font-mono">
+                      {karakamsha.swamshaRashi.englishName}
                     </span>
                   </span>
                 ) : (
@@ -604,7 +802,61 @@ export default function ShodashavargaView() {
                 </div>
               )}
 
-              {!isRtnMode && selectedVarga !== "D1" && (
+              {isKlMode && (
+                <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-indigo-500/40 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setKlPlanetSource("d1")}
+                    className={`px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer text-[11px] ${
+                      klPlanetSource === "d1"
+                        ? "bg-indigo-500 text-white shadow font-bold"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    D1 Planets (KL)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setKlPlanetSource("d9")}
+                    className={`px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer text-[11px] ${
+                      klPlanetSource === "d9"
+                        ? "bg-indigo-500 text-white shadow font-bold"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    D9 Planets (Swamsha)
+                  </button>
+                </div>
+              )}
+
+              {isBcMode && (
+                <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-lg border border-teal-500/40 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setChalitMethod("sripati")}
+                    className={`px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer text-[11px] ${
+                      chalitMethod === "sripati"
+                        ? "bg-teal-500 text-slate-950 shadow font-bold"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    Sripati (Porphyry)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChalitMethod("equal_chalit")}
+                    className={`px-2.5 py-1 rounded-md font-semibold transition-all cursor-pointer text-[11px] ${
+                      chalitMethod === "equal_chalit"
+                        ? "bg-teal-500 text-slate-950 shadow font-bold"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    Equal (±15°)
+                  </button>
+                </div>
+              )}
+
+              {!isRtnMode && !isKlMode && !isBcMode && selectedVarga !== "D1" && (
                 <button
                   type="button"
                   onClick={() => setGoelD1Overlay((v) => !v)}
@@ -681,8 +933,43 @@ export default function ShodashavargaView() {
             </div>
           )}
 
+          {/* KL Special Banner */}
+          {isKlMode && (
+            <div className="w-full mb-3 p-2.5 rounded-xl bg-gradient-to-r from-indigo-950/60 via-slate-900/80 to-purple-950/50 border border-indigo-500/40 flex flex-wrap items-center justify-between gap-2 text-xs shadow-inner">
+              <div className="flex items-center gap-2 text-indigo-200">
+                <span className="text-base">🕉️</span>
+                <span className="font-bold">Karakamsha Lagna (KL):</span>
+                <span className="text-slate-300">
+                  House 1 set to AK <strong>{karakamsha.atmakaraka.planetName}</strong>&apos;s D9 sign (
+                  <strong className="text-indigo-200">{karakamsha.karakamshaRashi.englishName}</strong>) — viewing{" "}
+                  <strong>{klPlanetSource === "d9" ? "D9 Navamsha" : "D1 Rashi"}</strong> planets.
+                </span>
+              </div>
+              <span className="text-[10px] text-amber-300 font-bold bg-amber-950/60 px-2 py-0.5 rounded-md border border-amber-500/40">
+                Ishta: {karakamsha.ishtaDevata.deity}
+              </span>
+            </div>
+          )}
+
+          {/* BC Special Banner */}
+          {isBcMode && (
+            <div className="w-full mb-3 p-2.5 rounded-xl bg-gradient-to-r from-teal-950/60 via-slate-900/80 to-emerald-950/50 border border-teal-500/40 flex flex-wrap items-center justify-between gap-2 text-xs shadow-inner">
+              <div className="flex items-center gap-2 text-teal-200">
+                <span className="text-base">🏛️</span>
+                <span className="font-bold">Bhava Chalita (भाव चलित):</span>
+                <span className="text-slate-300">
+                  Planets keep D1 signs &amp; dignities, plotted in their{" "}
+                  <strong>{chalitMethod === "sripati" ? "Sripati" : "Equal-Midpoint"}</strong> house. Tealed badges shifted from D1.
+                </span>
+              </div>
+              <span className="text-[10px] text-teal-300 font-bold bg-teal-950/80 px-2 py-0.5 rounded-md border border-teal-500/40 font-mono">
+                {bhavaChalit.shiftedCount} Planet{bhavaChalit.shiftedCount === 1 ? "" : "s"} Shifted
+              </span>
+            </div>
+          )}
+
           {/* Vargottama Banner for D2..D60 */}
-          {!isRtnMode && vargaChart.varga.id !== "D1" && vargaChart.vargottamaPlanets.length > 0 && (
+          {!isRtnMode && !isKlMode && !isBcMode && vargaChart.varga.id !== "D1" && vargaChart.vargottamaPlanets.length > 0 && (
             <div className="w-full mb-3 p-2.5 rounded-xl bg-emerald-950/40 border border-emerald-500/50 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 text-emerald-300">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 inline-block" />
@@ -698,7 +985,7 @@ export default function ShodashavargaView() {
           )}
 
           {/* D1 Key Planetary Dignities Banner */}
-          {!isRtnMode && vargaChart.varga.id === "D1" && (
+          {!isRtnMode && !isKlMode && !isBcMode && vargaChart.varga.id === "D1" && (
             <div className="w-full mb-3 p-2.5 rounded-xl bg-slate-900/90 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-xs shadow-inner">
               <div className="flex flex-wrap items-center gap-2 text-slate-200">
                 <span className="text-amber-400 font-extrabold flex items-center gap-1.5">
@@ -899,10 +1186,18 @@ export default function ShodashavargaView() {
                 <div className="col-start-2 col-span-2 row-start-2 row-span-2 border border-slate-800 bg-slate-950/80 flex flex-col items-center justify-center text-center p-2">
                   <span className="text-xl text-amber-400">☸</span>
                   <span className="text-xs font-bold text-slate-200 mt-1">
-                    {isRtnMode ? "RTN Chart" : `${vargaChart.varga.id} Chart`}
+                    {isRtnMode ? "RTN Chart" : isKlMode ? "KL Chart" : isBcMode ? "Bhava Chalit" : `${vargaChart.varga.id} Chart`}
                   </span>
                   <span className="text-[10px] text-slate-400">
-                    {isRtnMode ? "Rashi Tulya Navamsha" : vargaChart.varga.name}
+                    {isRtnMode
+                      ? "Rashi Tulya Navamsha"
+                      : isKlMode
+                      ? `Karakamsha (${klPlanetSource.toUpperCase()})`
+                      : isBcMode
+                      ? chalitMethod === "sripati"
+                        ? "Sripati Paddhati"
+                        : "Equal Midpoint"
+                      : vargaChart.varga.name}
                   </span>
                 </div>
               </div>
@@ -1462,6 +1757,256 @@ export default function ShodashavargaView() {
                     <span>Native Age: <span className="text-amber-300 font-mono font-bold">{nativeAge} Yrs</span></span>
                     <span>Closest Milestone: <span className="text-sky-300 font-mono font-bold">Age {rtnResult.d9SunActivation.closestAge}</span></span>
                   </div>
+                </div>
+              </div>
+            </>
+          ) : isKlMode ? (
+            <>
+              {/* Karakamsha Lagna Classical Card */}
+              <div className="glass-panel p-5 rounded-2xl border border-indigo-500/40 shadow-2xl bg-slate-950/85 space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                  <span className="text-[10px] font-extrabold text-indigo-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <span>🕉️</span>
+                    <span>Jaimini Karakamsha Lagna (कारकांश)</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-indigo-950/70 border border-indigo-500/40 text-[10px] font-mono text-indigo-200">
+                    H{karakamsha.karakamshaHouseInD1} in D1
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Your Atmakaraka <strong>{karakamsha.atmakaraka.symbol} {karakamsha.atmakaraka.planetName}</strong>{" "}
+                  ({karakamsha.atmakaraka.degreesInSign.toFixed(2)}°) falls in{" "}
+                  <strong className="text-indigo-200">
+                    {karakamsha.karakamshaRashi.englishName} ({karakamsha.karakamshaRashi.sanskritName})
+                  </strong>{" "}
+                  in D9 Navamsha. Toggle between classic <strong>D1 projection</strong> and <strong>D9 Swamsha</strong> above the chart.
+                </p>
+
+                <div className="grid grid-cols-2 gap-2 text-xs pt-1">
+                  <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800">
+                    <span className="text-[9px] text-slate-500 block uppercase font-bold">Karakamsha (KL)</span>
+                    <span className="font-mono font-bold text-indigo-200">
+                      {karakamsha.karakamshaRashi.englishName}
+                    </span>
+                  </div>
+                  <div className="bg-slate-900/80 p-2.5 rounded-xl border border-slate-800">
+                    <span className="text-[9px] text-slate-500 block uppercase font-bold">Swamsha (D9 Lagna)</span>
+                    <span className="font-mono font-bold text-amber-300">
+                      {karakamsha.swamshaRashi.englishName} (H{karakamsha.swamshaHouseInD1})
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 12th from KL — Ishta Devata & Moksha */}
+              <div className="glass-panel p-5 rounded-2xl border border-amber-500/35 shadow-xl bg-slate-950/90 space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <span className="text-[10px] font-extrabold text-amber-300 uppercase tracking-wider">
+                    ✨ 12th from KL • Ishta &amp; Dharma Devata
+                  </span>
+                  <span
+                    className={`text-[9.5px] font-bold px-2 py-0.5 rounded border ${
+                      karakamsha.twelfthFromKarakamsha.isMokshaFavorable
+                        ? "bg-emerald-950/70 text-emerald-300 border-emerald-500/40"
+                        : "bg-slate-900 text-slate-300 border-slate-700"
+                    }`}
+                  >
+                    12th: {karakamsha.twelfthFromKarakamsha.rashi.englishName}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  <div className="p-3 rounded-xl bg-amber-950/20 border border-amber-500/35 space-y-1">
+                    <span className="text-[9px] uppercase font-bold text-amber-400">Ishta Devata ({karakamsha.ishtaDevata.graha})</span>
+                    <div className="font-extrabold text-slate-100">{karakamsha.ishtaDevata.deity}</div>
+                    <p className="text-[10.5px] text-slate-300 leading-snug">{karakamsha.ishtaDevata.description}</p>
+                  </div>
+                  <div className="p-3 rounded-xl bg-indigo-950/20 border border-indigo-500/35 space-y-1">
+                    <span className="text-[9px] uppercase font-bold text-indigo-300">Dharma Devata ({karakamsha.dharmaDevata.graha})</span>
+                    <div className="font-extrabold text-slate-100">{karakamsha.dharmaDevata.deity}</div>
+                    <p className="text-[10.5px] text-slate-300 leading-snug">{karakamsha.dharmaDevata.description}</p>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-slate-300 leading-relaxed border-t border-slate-800/80 pt-2">
+                  {karakamsha.twelfthFromKarakamsha.occupants.length > 0 && (
+                    <span className="text-amber-300 font-semibold">
+                      Occupants (D9 12th from KL): {karakamsha.twelfthFromKarakamsha.occupants.join(", ")}.{" "}
+                    </span>
+                  )}
+                  {karakamsha.twelfthFromKarakamsha.spiritualSignification}
+                </p>
+              </div>
+
+              {/* Planets from Karakamsha Lagna Table */}
+              <div className="glass-panel p-5 rounded-2xl border border-slate-800 shadow-2xl bg-slate-950/85 space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <span className="text-[10px] font-extrabold text-slate-200 uppercase tracking-wider">
+                    Planets from KL ({klPlanetSource === "d9" ? "D9 Swamsha" : "D1 Projection"})
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    {klTableEntities.length} bodies
+                  </span>
+                </div>
+                <div className="overflow-x-auto max-h-[340px] custom-scrollbar">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-900/90 text-[10px] uppercase text-slate-400 font-bold sticky top-0">
+                      <tr>
+                        <th className="py-1.5 px-2">Planet</th>
+                        <th className="py-1.5 px-2">Sign</th>
+                        <th className="py-1.5 px-2">From KL</th>
+                        <th className="py-1.5 px-2">Dignity</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/70">
+                      {klTableEntities.map((e) => (
+                        <tr
+                          key={e.id}
+                          onClick={() => setSelectedEntityId(e.id)}
+                          className="hover:bg-slate-900/70 cursor-pointer transition-colors"
+                        >
+                          <td className="py-1.5 px-2 font-bold text-slate-100 whitespace-nowrap">
+                            <span className="mr-1">{e.symbol}</span>
+                            {e.name}
+                            {e.id === karakamsha.atmakaraka.planetId && (
+                              <span className="ml-1.5 text-[8.5px] px-1 py-0.2 rounded bg-amber-400 text-slate-950 font-black">
+                                AK
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-1.5 px-2 text-slate-300">{e.vargaRashi.englishName}</td>
+                          <td className="py-1.5 px-2 font-mono font-bold text-indigo-300">
+                            H{e.house}
+                            {e.house === 12 && (
+                              <span className="ml-1 text-[8.5px] text-amber-300">Ishta</span>
+                            )}
+                          </td>
+                          <td className="py-1.5 px-2 text-slate-400 text-[11px]">{e.dignity || "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          ) : isBcMode ? (
+            <>
+              {/* Bhava Chalit Overview Card */}
+              <div className="glass-panel p-5 rounded-2xl border border-teal-500/40 shadow-2xl bg-slate-950/85 space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                  <span className="text-[10px] font-extrabold text-teal-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <span>🏛️</span>
+                    <span>Bhava Chalita ({chalitMethod === "sripati" ? "Sripati Paddhati" : "Equal Midpoint"})</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-teal-950/70 border border-teal-500/40 text-[10px] font-mono text-teal-200">
+                    {bhavaChalit.shiftedCount} shifted vs D1
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  {chalitMethod === "sripati"
+                    ? "Trisects the 4 quadrants between Ascendant (H1), IC (H4), Descendant (H7), and MC (H10) to find each house's Bhava Madhya (peak) and midpoint Bhava Sandhis (boundaries)."
+                    : "Centers each 30° house on the Ascendant degree (±15° around each Madhya)."}
+                  {" "}Planets retain their D1 sign and dignity; only their active <strong>house delivery</strong> changes when crossing a Sandhi.
+                </p>
+              </div>
+
+              {/* D1 vs Chalit Planet Shift Table */}
+              <div className="glass-panel p-4 rounded-2xl border border-slate-800 shadow-2xl bg-slate-950/85 space-y-2.5">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <span className="text-[10px] font-extrabold text-slate-200 uppercase tracking-wider">
+                    D1 WholeSign → Chalit House Shifts
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    {bhavaChalit.entities.length} bodies
+                  </span>
+                </div>
+                <div className="overflow-x-auto max-h-[270px] custom-scrollbar">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-900/90 text-[10px] uppercase text-slate-400 font-bold sticky top-0">
+                      <tr>
+                        <th className="py-1.5 px-2">Body</th>
+                        <th className="py-1.5 px-2">Sign &amp; Deg</th>
+                        <th className="py-1.5 px-2">D1</th>
+                        <th className="py-1.5 px-2">Chalit</th>
+                        <th className="py-1.5 px-2">Δ Madhya</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/70">
+                      {bhavaChalit.entities.map((e) => {
+                        const isShifted = e.shifted !== "same";
+                        return (
+                          <tr
+                            key={e.id}
+                            onClick={() => setSelectedEntityId(e.id)}
+                            className={`cursor-pointer transition-colors ${
+                              isShifted ? "bg-teal-950/25 hover:bg-teal-950/40" : "hover:bg-slate-900/70"
+                            }`}
+                          >
+                            <td className="py-1.5 px-2 font-bold text-slate-100 whitespace-nowrap">
+                              <span className="mr-1">{e.symbol}</span>
+                              {e.name}
+                            </td>
+                            <td className="py-1.5 px-2 font-mono text-[10.5px] text-slate-300 whitespace-nowrap">
+                              {e.rashi.englishName.slice(0, 3)} {e.degInSign.toFixed(1)}°
+                            </td>
+                            <td className="py-1.5 px-2 font-mono text-slate-400">H{e.d1House}</td>
+                            <td className="py-1.5 px-2 font-mono font-bold">
+                              <span className={isShifted ? "text-teal-300" : "text-slate-200"}>
+                                H{e.chalitHouse}
+                              </span>
+                              {isShifted && (
+                                <span className="ml-1 text-[8.5px] px-1 rounded bg-teal-500/20 text-teal-300 border border-teal-500/40">
+                                  {e.shifted === "back" ? "←" : "→"}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-1.5 px-2 font-mono text-[10.5px] text-slate-400">
+                              {e.distanceFromMadhyaDeg >= 0 ? "+" : ""}
+                              {e.distanceFromMadhyaDeg.toFixed(1)}°
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* 12 Bhava Madhyas & Sandhis Table */}
+              <div className="glass-panel p-4 rounded-2xl border border-slate-800 shadow-2xl bg-slate-950/85 space-y-2.5">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                  <span className="text-[10px] font-extrabold text-slate-200 uppercase tracking-wider">
+                    12 Bhava Cusps (Sandhi → Madhya → Sandhi)
+                  </span>
+                </div>
+                <div className="overflow-x-auto max-h-[270px] custom-scrollbar">
+                  <table className="w-full text-left text-[11px] font-mono">
+                    <thead className="bg-slate-900/90 text-[9.5px] uppercase text-slate-400 font-sans font-bold sticky top-0">
+                      <tr>
+                        <th className="py-1.5 px-2">H</th>
+                        <th className="py-1.5 px-2">Start (Sandhi)</th>
+                        <th className="py-1.5 px-2">Madhya (Peak)</th>
+                        <th className="py-1.5 px-2">Span</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/70">
+                      {bhavaChalit.houses.map((h) => (
+                        <tr key={h.house} className="hover:bg-slate-900/60">
+                          <td className="py-1 px-2 font-bold text-teal-300">H{h.house}</td>
+                          <td className="py-1 px-2 text-slate-400 whitespace-nowrap">
+                            {RASHIS[Math.floor(h.sandhiStart / 30)].englishName.slice(0, 3)}{" "}
+                            {formatDMS(h.sandhiStart % 30)}
+                          </td>
+                          <td className="py-1 px-2 text-amber-200 font-bold whitespace-nowrap">
+                            {h.madhyaRashi.englishName.slice(0, 3)}{" "}
+                            {formatDMS(h.madhyaDegInSign)}
+                          </td>
+                          <td className="py-1 px-2 text-slate-300">{h.spanDegrees.toFixed(1)}°</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             </>

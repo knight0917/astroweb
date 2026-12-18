@@ -10,6 +10,7 @@ import type {
 import { getApparentAyanamsha, toSiderealLongitude } from "./ayanamsha";
 import { getRashi, getNakshatra, getHouse } from "./rashiNakshatra";
 import { calculateAscendantAndAngles, getEclipticObliquityDegrees } from "./ascendant";
+import { calculateSripatiMadhyasAndSandhis } from "./bhavaChalit";
 import { PLANET_METADATA, TITHI_NAMES, YOGA_NAMES, KARANA_NAMES } from "./constants";
 import { calculateUpagrahas, resolveLocalSolarDayBounds } from "./upagrahas";
 import { resolveTimezoneOffset } from "./timeUtils";
@@ -94,6 +95,7 @@ export function calculateVedicEphemeris(
 
   const angles = calculateAscendantAndAngles(astroTime, location.latitude, location.longitude, ayanamsha);
   const ascLon = angles.ascendant.siderealLongitude;
+  const mcLon = angles.midheaven.siderealLongitude;
   const planets: Record<string, CelestialBodyPosition> = {};
   const halfStepMs = 1800 * 1000;
   const prevHalfHourTime = Astronomy.MakeTime(new Date(date.getTime() - halfStepMs));
@@ -136,7 +138,7 @@ export function calculateVedicEphemeris(
       azimuth: hor.azimuth,
       rashi: getRashi(siderealLon),
       nakshatra: getNakshatra(siderealLon),
-      house: getHouse(siderealLon, ascLon, houseSystem),
+      house: getHouse(siderealLon, ascLon, houseSystem, mcLon),
       isModernPlanet: meta.isModern,
     };
   }
@@ -172,7 +174,7 @@ export function calculateVedicEphemeris(
     azimuth: rahuHor.azimuth,
     rashi: getRashi(rahuSidereal),
     nakshatra: getNakshatra(rahuSidereal),
-    house: getHouse(rahuSidereal, ascLon, houseSystem),
+    house: getHouse(rahuSidereal, ascLon, houseSystem, mcLon),
   };
 
   planets["Ketu"] = {
@@ -191,19 +193,24 @@ export function calculateVedicEphemeris(
     azimuth: ketuHor.azimuth,
     rashi: getRashi(ketuSidereal),
     nakshatra: getNakshatra(ketuSidereal),
-    house: getHouse(ketuSidereal, ascLon, houseSystem),
+    house: getHouse(ketuSidereal, ascLon, houseSystem, mcLon),
   };
 
   const sunSidereal = planets["Sun"].siderealLongitude;
   const upagrahas = calculateUpagrahas(date, location, jd, sunSidereal, ascLon, ayanamsha, ayanamshaType);
 
-  const cusps: number[] = [];
-  for (let h = 0; h < 12; h++) {
-    if (houseSystem === "WholeSign") {
-      const ascSignStart = Math.floor(ascLon / 30) * 30;
-      cusps.push((ascSignStart + h * 30) % 360);
-    } else {
-      cusps.push((ascLon + h * 30) % 360);
+  const cusps: number[] =
+    houseSystem === "Sripati"
+      ? calculateSripatiMadhyasAndSandhis(ascLon, mcLon, "sripati").sandhiCusps
+      : [];
+  if (cusps.length === 0) {
+    for (let h = 0; h < 12; h++) {
+      if (houseSystem === "WholeSign") {
+        const ascSignStart = Math.floor(ascLon / 30) * 30;
+        cusps.push((ascSignStart + h * 30) % 360);
+      } else {
+        cusps.push((ascLon + h * 30) % 360);
+      }
     }
   }
 

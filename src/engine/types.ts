@@ -1,6 +1,6 @@
 export type AyanamshaType = "Lahiri" | "KP" | "Raman" | "Tropical";
 
-export type HouseSystem = "WholeSign" | "Equal";
+export type HouseSystem = "WholeSign" | "Equal" | "Sripati";
 
 export type NodeType = "Mean" | "True";
 

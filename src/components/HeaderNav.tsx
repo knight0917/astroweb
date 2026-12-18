@@ -847,10 +847,9 @@ export default function HeaderNav() {
                   onChange={(e) => setHouseSystem(e.target.value as HouseSystem)}
                   className="w-full bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-xl p-2.5 focus:outline-none focus:ring-1 focus:ring-amber-500 font-medium"
                 >
-                  <option value="Equal">Equal House (Equal 30° from Lagna)</option>
-                  <option value="Placidus">Placidus (KP Semi-Arc)</option>
                   <option value="WholeSign">Whole Sign (Rashi = House)</option>
-                  <option value="Sripati">Sripati (Porphyry/Bhava Chalita)</option>
+                  <option value="Equal">Equal House (Equal 30° from Lagna)</option>
+                  <option value="Sripati">Sripati (Porphyry / Bhava Chalita)</option>
                 </select>
               </div>
 
