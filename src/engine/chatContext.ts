@@ -95,6 +95,7 @@ import { calculateSamirTripathiPanchang, calculatePersonalPanchangaAlignment } f
 import { generateNakshatraActivationSummary } from "./nakshatraActivation";
 import { calculateVedicEphemeris } from "./ephemeris";
 import { calculatePredictiveDecisionGates } from "./predictiveDecisionGates";
+import { calculateBhavaChalitChart } from "./bhavaChalit";
 import { calculateDayMuhurta, evaluatePersonalBavMuhurta } from "./muhurta";
 import { generateAnnualActivationMasterSummary } from "./annualHouseProgression";
 import { generateMedhajGocharaMasterReport } from "./medhajGochara";
@@ -136,11 +137,14 @@ export type AstroConsultationIntent =
   | "name_phonetics"
   | "btr_verification"
   | "panchang_muhurta"
-  | "remedies_health";
+  | "remedies_health"
+  | "vastu"
+  | "ashtakavarga"
+  | "dasha_timing"
+  | "spirituality";
 
 export function detectConsultationIntent(query: string, activeCategory?: string): AstroConsultationIntent {
   const q = query.toLowerCase();
-
 
   if (
     activeCategory === "education" ||
@@ -148,13 +152,13 @@ export function detectConsultationIntent(query: string, activeCategory?: string)
   ) {
     return "progeny_children";
   }
-  if (activeCategory === "career" || /\b(career|job|business|profession|promotion|salary|wealth|money|finance|work|income|success|interview|company|startup|boss|d10|dasamsa)\b/.test(q)) {
+  if (activeCategory === "career" || /\b(career|job|business|profession|promotion|salary|wealth|money|finance|work|income|success|interview|company|startup|boss|d10|dasamsa|trading|invest|investment)\b/.test(q)) {
     return "career";
   }
   if (activeCategory === "marriage" || /\b(marriage|spouse|wife|husband|wedding|love|relationship|divorce|separation|partner|compatibility|matchmaking|vivah|milan|d9|navamsha)\b/.test(q)) {
     return "marriage";
   }
-  if (/\b(name|letter|first letter|initial|calling name|svara|syllable|akshara|nakshatra nama|spelling|vibration|phonetic|phonetics|aniket|priyanka|sonal|alok|sachin|age 36|maturation)\b/.test(q)) {
+  if (/\b(name|letter|first letter|initial|calling name|svara|syllable|akshara|nakshatra nama|spelling|vibration|phonetic|phonetics|age 36|maturation)\b/.test(q)) {
     return "name_phonetics";
   }
   if (/\b(birth time|exact moment|moment of birth|first breath|first cry|cord cut|umbilical|bhupatana|shirodarshana|rectification|btr|accurate|accuracy|doubt|past life|milestone|exact minute|conception|adhana)\b/.test(q)) {
@@ -163,11 +167,32 @@ export function detectConsultationIntent(query: string, activeCategory?: string)
   if (activeCategory === "panchang" || /\b(panchang|tithi|muhurta|rahu kalam|abhijit|sunrise|sunset|nakshatra today|hora|choghadiya|festival)\b/.test(q)) {
     return "panchang_muhurta";
   }
-  if (activeCategory === "remedies" || /\b(remedy|remedies|mantra|gemstone|puja|upay|parihara|donation|chakra|rudraksha|sadhana|totke|lal kitab)\b/.test(q)) {
+  if (/\b(vastu|vaastu|plot|land|property|entrance|main door|brahmasthana|ishanya|nairutya|agneya|vayu|bedroom|kitchen|direction of home|house direction|buy house)\b/.test(q)) {
+    return "vastu";
+  }
+  if (/\b(ashtakavarga|ashtakvarga|bindu|bindus|sarvashtakavarga|\bsav\b|bhinnashtakavarga|\bbav\b|kakshya|prastara|shodhya pinda)\b/.test(q)) {
+    return "ashtakavarga";
+  }
+  if (activeCategory === "remedies" || /\b(remedy|remedies|mantra|gemstone|puja|upay|parihara|donation|chakra|rudraksha|sadhana|totke|lal kitab|health|disease|illness|vitality|dosha)\b/.test(q)) {
     return "remedies_health";
+  }
+  if (/\b(dasha|mahadasha|antardasha|pratyantardasha|sookshma|prana|deha|yogini dasha|chara dasha|sadhe? sati|sade sati|gochar|transit|when will)\b/.test(q)) {
+    return "dasha_timing";
+  }
+  if (/\b(spiritual|spirituality|moksha|ishta devata|dharma|meditation|atmakaraka|karakamsha|swamsha|karmic purpose)\b/.test(q)) {
+    return "spirituality";
   }
 
   return "all";
+}
+
+function compactSummaryLines(text: string, maxLines = 18, maxChars = 2200): string {
+  if (!text) return "";
+  const lines = text.split("\n").filter((l) => l.trim().length > 0);
+  const sliced = lines.length > maxLines ? [...lines.slice(0, maxLines), "- *(Additional details indexed via Shastric RAG)*"] : lines;
+  const joined = sliced.join("\n");
+  if (joined.length <= maxChars) return joined;
+  return joined.slice(0, maxChars).trimEnd() + "...";
 }
 
 // 24-entry bounded LRU cache for buildAstroDossier
@@ -196,6 +221,9 @@ export function buildAstroDossier(
   const cached = dossierCache.get(cacheKey);
   if (cached) return cached;
 
+  const normalizedIntent: AstroConsultationIntent =
+    (intent as string) === "dasha" ? "dasha_timing" : intent;
+
   const KNOWN_SLICED_INTENTS = new Set<AstroConsultationIntent>([
     "career",
     "marriage",
@@ -204,9 +232,18 @@ export function buildAstroDossier(
     "btr_verification",
     "panchang_muhurta",
     "remedies_health",
+    "vastu",
+    "ashtakavarga",
+    "dasha_timing",
+    "spirituality",
   ]);
-  const isAll = !KNOWN_SLICED_INTENTS.has(intent);
-  const need = (...allowed: AstroConsultationIntent[]) => isAll || allowed.includes(intent);
+  const isAll = !KNOWN_SLICED_INTENTS.has(normalizedIntent);
+  const need = (...allowed: AstroConsultationIntent[]) => isAll || allowed.includes(normalizedIntent);
+  const isFastUtilitySlice =
+    normalizedIntent === "name_phonetics" ||
+    normalizedIntent === "panchang_muhurta" ||
+    normalizedIntent === "vastu" ||
+    normalizedIntent === "ashtakavarga";
   const birthDate = new Date(natalEphemeris.utcDate);
   const location = natalEphemeris.location;
   const tzOffset = resolveTimezoneOffset(location, 0);
@@ -243,7 +280,9 @@ export function buildAstroDossier(
 
   // 2. Gochar & Sade Sati
   const gochar = calculateGochar(natalEphemeris, transitEphemeris);
-  const omniMatrix = calculateOmniAspectMatrix(natalEphemeris, transitEphemeris, evaluationDate);
+  const omniMatrix = !isFastUtilitySlice
+    ? calculateOmniAspectMatrix(natalEphemeris, transitEphemeris, evaluationDate)
+    : null;
 
   // 3. D9 Navamsha & D10 Dashamsha Varga Charts
   const d9Chart = calculateShodashavargaChart(natalEphemeris, "D9");
@@ -262,40 +301,47 @@ export function buildAstroDossier(
   });
 
   // 4. Shadbala Planetary Strengths (% Requirement Ratio Standard Hierarchy)
-  let shadbalaSummary = "Shadbala calculated.";
-  try {
-    const shadbalaResult = calculateShadbala(natalEphemeris);
-    shadbalaSummary = shadbalaResult.rankedPlanets
-      .map(
-        (p, idx) =>
-          `#${idx + 1} ${p.name}: **${p.percentageEfficiency}% Strength** (${p.strengthRatio.toFixed(2)}x Quota • ${p.totalRupas.toFixed(2)} R / ${p.requiredRupas.toFixed(1)} R req) • [${p.isBalavan ? "Balavan / Strong (बलवान)" : "Deficient / Requires Upaya"}]`
-      )
-      .join("\n");
-  } catch (_) {}
+  let shadbalaSummary = "Computed on demand (Shadbala telemetry skipped on utility slice).";
+  if (!isFastUtilitySlice) {
+    try {
+      const shadbalaResult = calculateShadbala(natalEphemeris);
+      shadbalaSummary = shadbalaResult.rankedPlanets
+        .map(
+          (p, idx) =>
+            `#${idx + 1} ${p.name}: **${p.percentageEfficiency}% Strength** (${p.strengthRatio.toFixed(2)}x Quota • ${p.totalRupas.toFixed(2)} R / ${p.requiredRupas.toFixed(1)} R req) • [${p.isBalavan ? "Balavan / Strong (बलवान)" : "Deficient / Requires Upaya"}]`
+        )
+        .join("\n");
+    } catch (_) {}
+  }
 
   // 5. Pancha-da Maitri (5-Fold Compound Relationship with Sign Dispositor)
   let panchadaSummary = "";
-  try {
-    const pm = evaluatePanchadaMaitri(natalEphemeris);
-    panchadaSummary = Object.values(pm.planets)
-      .map((p) => "- " + p.planet + " in House " + p.occupiedHouse + " -> Dispositor (" + p.dispositor + "): **" + p.compoundRelation + " (" + p.sanskritName + ")** [Score: " + p.scorePercent + "%]")
-      .join("\n");
-  } catch (_) {}
+  if (!isFastUtilitySlice) {
+    try {
+      const pm = evaluatePanchadaMaitri(natalEphemeris);
+      panchadaSummary = Object.values(pm.planets)
+        .map((p) => "- " + p.planet + " in House " + p.occupiedHouse + " -> Dispositor (" + p.dispositor + "): **" + p.compoundRelation + " (" + p.sanskritName + ")** [Score: " + p.scorePercent + "%]")
+        .join("\n");
+    } catch (_) {}
+  }
 
   // 6. Ishta Phala & Kashta Phala & Residential % (Dr. B.V. Raman 1996)
   let ishtaKashtaSummary = "";
-  try {
-    const ik = calculateIshtaKashta(natalEphemeris);
-    ishtaKashtaSummary = Object.values(ik.planets)
-      .map(
-        (p) =>
-          "- " + p.name + ": **Ishta " + p.ishtaPhala + "** vs **Kashta " + p.kashtaPhala + "** • Residential: " + p.residentialPercent + "% • [" + p.qualityBadge + "]"
-      )
-      .join("\n");
-  } catch (_) {}
+  if (!isFastUtilitySlice) {
+    try {
+      const ik = calculateIshtaKashta(natalEphemeris);
+      ishtaKashtaSummary = Object.values(ik.planets)
+        .map(
+          (p) =>
+            "- " + p.name + ": **Ishta " + p.ishtaPhala + "** vs **Kashta " + p.kashtaPhala + "** • Residential: " + p.residentialPercent + "% • [" + p.qualityBadge + "]"
+        )
+        .join("\n");
+    } catch (_) {}
+  }
 
   // 7. Jaimini Chara Karakas, Arudhas, Karakamsha & Argala
   let jaiminiSummary = "";
+  let karakamshaBrief = "";
   try {
     const jaimini = calculateJaiminiKarakas(natalEphemeris);
     const padas = calculateArudhaPadas(natalEphemeris);
@@ -307,6 +353,7 @@ export function buildAstroDossier(
 
     const lagnaArgala = calculateArgala(natalEphemeris, ascRashiIdx, "Lagna");
     const alArgala = calculateArgala(natalEphemeris, alPada.padaSignIndex, "Arudha Lagna");
+    karakamshaBrief = `AK **${jaimini.atmakaraka.planetName}** -> **Karakamsha Lagna (KL) in ${kl.karakamshaRashi.englishName}** • Ishta Devata: **${kl.ishtaDevata.deity}** (via ${kl.ishtaDevata.graha}) • Moksha / 12th from KL: ${kl.twelfthFromKarakamsha.spiritualSignification}`;
 
     jaiminiSummary = [
       "- **Atmakaraka (AK - Soul & Destiny):** " + jaimini.atmakaraka.planetName + " in " + jaimini.atmakaraka.rashi.englishName + " (" + jaimini.atmakaraka.formattedDegrees + ")",
@@ -331,6 +378,7 @@ export function buildAstroDossier(
   let goelVargaAshtakavargaSummary = "";
   let goelLifeStagesSummary = "";
   let ashtakavargaResult: any = null;
+  if (need("career", "marriage", "remedies_health", "vastu", "ashtakavarga", "dasha_timing")) {
   try {
     const pred = generateAshtakavargaPredictiveReport(
       natalEphemeris,
@@ -372,81 +420,83 @@ export function buildAstroDossier(
     const lr = pred.lagnaResilience;
     const mdBav = pred.activeDashas.mahadasha;
     const adBav = pred.activeDashas.antardasha;
-    const zeroStr =
-      pred.zeroBinduAlerts.length > 0
-        ? pred.zeroBinduAlerts
-            .slice(0, 8)
-            .map((a) => `${a.planetId} 0-pts in H${a.houseNumber} (${a.signName}) [${a.severity}: ${a.collisionTags.join("/")}]`)
-            .join(" | ")
-        : "None (all 7 planets hold >=1 bindu across all 12 signs)";
-    const transitAvStr = pred.transitAshtakavarga
-      .map(
-        (t) =>
-          `${t.planetId} H${t.transitHouseFromLagna} (${t.transitSignName}): SAV ${t.savBindus} (${t.isSavAbove28 ? ">=28" : "<28"}), BAV ${t.bavBindus}/8, K#${t.kakshya.kakshyaNumber} ${t.kakshya.lord} (${t.kakshyaHasBindu ? "Bindu 1" : "Bindu 0"})`
-      )
-      .join(" | ");
-    const remedyStr = pred.bavRemedies
-      .slice(0, 4)
-      .map((r) => `${r.planetId} -> Peak ${r.primaryPeakSignName} (${r.primaryPeakBindus}/8): ${r.sevaRecommendation}`)
-      .join(" | ");
+    if (need("career", "remedies_health", "ashtakavarga", "dasha_timing")) {
+      const zeroStr =
+        pred.zeroBinduAlerts.length > 0
+          ? pred.zeroBinduAlerts
+              .slice(0, 8)
+              .map((a) => `${a.planetId} 0-pts in H${a.houseNumber} (${a.signName}) [${a.severity}: ${a.collisionTags.join("/")}]`)
+              .join(" | ")
+          : "None (all 7 planets hold >=1 bindu across all 12 signs)";
+      const transitAvStr = pred.transitAshtakavarga
+        .map(
+          (t) =>
+            `${t.planetId} H${t.transitHouseFromLagna} (${t.transitSignName}): SAV ${t.savBindus} (${t.isSavAbove28 ? ">=28" : "<28"}), BAV ${t.bavBindus}/8, K#${t.kakshya.kakshyaNumber} ${t.kakshya.lord} (${t.kakshyaHasBindu ? "Bindu 1" : "Bindu 0"})`
+        )
+        .join(" | ");
+      const remedyStr = pred.bavRemedies
+        .slice(0, 4)
+        .map((r) => `${r.planetId} -> Peak ${r.primaryPeakSignName} (${r.primaryPeakBindus}/8): ${r.sevaRecommendation}`)
+        .join(" | ");
 
-    bvbAshtakavargaPredictiveSummary = [
-      `- **SAV 337 Standard (North vs. South Dispute):** ${lr.northSouthDisputeNote}`,
-      `- **Kendra+Trikona (1,4,5,7,9,10) vs. Remaining (2,3,6,8,11,12) Balance:** **${kt.kendraTrikonaTotal}** vs. **${kt.remainingTotal}** (Total ${kt.grandTotal}) -> **${kt.archetypeTitle}**`,
-      `- **Lagna BAV Health & Personal Freedom (Nehru Rule):** Lagna BAV H1 = **${lr.lagnaBavHouse1}/8** (${lr.vitalityFreedomTier}) • ${lr.statusVsFreedomNote}`,
-      `- **8th House vs. Lagna Resilience Cross-Check:** SAV H1 (${lr.savHouse1}) vs H8 (${lr.savHouse8}) | Lagna BAV H1 (${lr.lagnaBavHouse1}) vs H8 (${lr.lagnaBavHouse8}) -> **${lr.resilienceStatus}**`,
-      `- **Bindu-Shunya (0-Point) BAV Alerts:** ${zeroStr}`,
-      mdBav
-        ? `- **Active Mahadasha BAV (${mdBav.dashaPlanet}${mdBav.evaluatedViaDispositor ? ` via ${mdBav.bavPlanetUsed}` : ""}):** Own ${mdBav.ownPlacementBindus}/8 | Owned Avg ${mdBav.ownedHousesAverage}/8 | 10th-from-Lord ${mdBav.tenthFromPlanetBindus}/8 (H${mdBav.tenthFromPlanetHouseFromLagna}) | H10-from-Lagna ${mdBav.tenthHouseFromLagnaBindus}/8 -> **${mdBav.deliveryTier}** (${mdBav.pillarsPassed}/3)`
-        : "",
-      adBav
-        ? `- **Active Antardasha BAV (${adBav.dashaPlanet}${adBav.evaluatedViaDispositor ? ` via ${adBav.bavPlanetUsed}` : ""}):** Own ${adBav.ownPlacementBindus}/8 | Owned Avg ${adBav.ownedHousesAverage}/8 | 10th-from-Lord ${adBav.tenthFromPlanetBindus}/8 -> **${adBav.deliveryTier}** (${adBav.pillarsPassed}/3)`
-        : "",
-      `- **Live Transit SAV / BAV / Live Kakshya:** ${transitAvStr}`,
-      `- **Today's Personal BAV Muhurta Gate (${todayPersonalMuhurta.dateIso}):** Transit Moon in ${todayPersonalMuhurta.transitMoonSignName} = **${todayPersonalMuhurta.moonBavBindus}/8 BAV** (${todayPersonalMuhurta.moonBavPass ? "PASS >=5" : "CAUTION <5"}) | SAV ${todayPersonalMuhurta.moonSavBindus} | ${todayPersonalMuhurta.karakaPlanet} BAV ${todayPersonalMuhurta.karakaBavBindus}/8 -> **${todayPersonalMuhurta.personalStatus}**`,
-      `- **Peak-Bindu BAV Remedies:** ${remedyStr}`,
-    ].filter(Boolean).join("\n");
+      bvbAshtakavargaPredictiveSummary = [
+        `- **SAV 337 Standard (North vs. South Dispute):** ${lr.northSouthDisputeNote}`,
+        `- **Kendra+Trikona (1,4,5,7,9,10) vs. Remaining (2,3,6,8,11,12) Balance:** **${kt.kendraTrikonaTotal}** vs. **${kt.remainingTotal}** (Total ${kt.grandTotal}) -> **${kt.archetypeTitle}**`,
+        `- **Lagna BAV Health & Personal Freedom (Nehru Rule):** Lagna BAV H1 = **${lr.lagnaBavHouse1}/8** (${lr.vitalityFreedomTier}) • ${lr.statusVsFreedomNote}`,
+        `- **8th House vs. Lagna Resilience Cross-Check:** SAV H1 (${lr.savHouse1}) vs H8 (${lr.savHouse8}) | Lagna BAV H1 (${lr.lagnaBavHouse1}) vs H8 (${lr.lagnaBavHouse8}) -> **${lr.resilienceStatus}**`,
+        `- **Bindu-Shunya (0-Point) BAV Alerts:** ${zeroStr}`,
+        mdBav
+          ? `- **Active Mahadasha BAV (${mdBav.dashaPlanet}${mdBav.evaluatedViaDispositor ? ` via ${mdBav.bavPlanetUsed}` : ""}):** Own ${mdBav.ownPlacementBindus}/8 | Owned Avg ${mdBav.ownedHousesAverage}/8 | 10th-from-Lord ${mdBav.tenthFromPlanetBindus}/8 (H${mdBav.tenthFromPlanetHouseFromLagna}) | H10-from-Lagna ${mdBav.tenthHouseFromLagnaBindus}/8 -> **${mdBav.deliveryTier}** (${mdBav.pillarsPassed}/3)`
+          : "",
+        adBav
+          ? `- **Active Antardasha BAV (${adBav.dashaPlanet}${adBav.evaluatedViaDispositor ? ` via ${adBav.bavPlanetUsed}` : ""}):** Own ${adBav.ownPlacementBindus}/8 | Owned Avg ${adBav.ownedHousesAverage}/8 | 10th-from-Lord ${adBav.tenthFromPlanetBindus}/8 -> **${adBav.deliveryTier}** (${adBav.pillarsPassed}/3)`
+          : "",
+        `- **Live Transit SAV / BAV / Live Kakshya:** ${transitAvStr}`,
+        `- **Today's Personal BAV Muhurta Gate (${todayPersonalMuhurta.dateIso}):** Transit Moon in ${todayPersonalMuhurta.transitMoonSignName} = **${todayPersonalMuhurta.moonBavBindus}/8 BAV** (${todayPersonalMuhurta.moonBavPass ? "PASS >=5" : "CAUTION <5"}) | SAV ${todayPersonalMuhurta.moonSavBindus} | ${todayPersonalMuhurta.karakaPlanet} BAV ${todayPersonalMuhurta.karakaBavBindus}/8 -> **${todayPersonalMuhurta.personalStatus}**`,
+        `- **Peak-Bindu BAV Remedies:** ${remedyStr}`,
+      ].filter(Boolean).join("\n");
 
-    const secrets = generateAshtakavargaSecretsReport(
-      natalEphemeris,
-      transitEphemeris,
-      birthDate,
-      evaluationDate,
-      av
-    );
-    const fk = secrets.fourKhandas;
-    const ps = secrets.prastaraSecrets;
-    const ss = secrets.sadeSatiMoonBav;
-    const ag = secrets.annualGrowth;
-    const activeRotMd = mdBav ? evaluateRotatedBavDasha(mdBav.dashaPlanet, natalEphemeris, av) : null;
-    const pairsStr = secrets.housePairComparisons
-      .map((p) => `${p.id}: ${p.headline}`)
-      .join(" | ");
-    const mod27Str = secrets.shodhyaPindaTriggers
-      .map(
-        (t) =>
-          `${t.planetId} (${t.houseFromPlanet}th): ${
-            t.primaryNakshatraName
-              ? `#${t.primaryNakshatraNumber} ${t.primaryNakshatraName} [Trines: ${t.trinalNakshatras.map((x) => x.name).join("/")}]${t.isTriggeredNow ? ` 🔥ACTIVE: ${t.activeSlowTransitHits.join(", ")}` : ""}`
-              : `Reduced to 0 (${t.rawFallbackReference || "no raw fallback"})`
-          }`
-      )
-      .join(" | ");
+      const secrets = generateAshtakavargaSecretsReport(
+        natalEphemeris,
+        transitEphemeris,
+        birthDate,
+        evaluationDate,
+        av
+      );
+      const fk = secrets.fourKhandas;
+      const ps = secrets.prastaraSecrets;
+      const ss = secrets.sadeSatiMoonBav;
+      const ag = secrets.annualGrowth;
+      const activeRotMd = mdBav ? evaluateRotatedBavDasha(mdBav.dashaPlanet, natalEphemeris, av) : null;
+      const pairsStr = secrets.housePairComparisons
+        .map((p) => `${p.id}: ${p.headline}`)
+        .join(" | ");
+      const mod27Str = secrets.shodhyaPindaTriggers
+        .map(
+          (t) =>
+            `${t.planetId} (${t.houseFromPlanet}th): ${
+              t.primaryNakshatraName
+                ? `#${t.primaryNakshatraNumber} ${t.primaryNakshatraName} [Trines: ${t.trinalNakshatras.map((x) => x.name).join("/")}]${t.isTriggeredNow ? ` 🔥ACTIVE: ${t.activeSlowTransitHits.join(", ")}` : ""}`
+                : `Reduced to 0 (${t.rawFallbackReference || "no raw fallback"})`
+            }`
+        )
+        .join(" | ");
 
-    kaushikAshtakavargaSecretsSummary = [
-      `- **Four Character Khandas (Avg 84.25/337):** ${fk.khandas.map((k) => `${k.name} (${k.houses.join("-")})=${k.bindus}`).join(" | ")} -> ${fk.synthesis}`,
-      `- **Seven SAV House-to-House Pairings:** ${pairsStr}`,
-      `- **Sun Immunity (<4 Bindus):** ${ps.sunImmunity.currentStatusLabel} | Low-immunity signs: ${ps.sunImmunity.lowImmunityWindows.map((w) => `${w.signName}(${w.bindus})`).join(", ") || "None"}`,
-      `- **Moon 6+ Harmony & Live Kakshya Mood:** ${ps.moonSecrets.compatibilitySummary} | Active Moon Kakshya #${ps.moonSecrets.activeMoodSlot.kakshyaNumber} (${ps.moonSecrets.activeMoodSlot.lord}): **${ps.moonSecrets.activeMoodSlot.actionCue}**`,
-      `- **Happiness OF vs. FROM:** Mars Property (OF ${ps.marsPropertyHappiness.ofBindus}/8 vs FROM 4th ${ps.marsPropertyHappiness.fromBindus}/8 -> ${ps.marsPropertyHappiness.quadrantTitle}) | Jupiter Progeny (OF ${ps.jupiterProgenyHappiness.ofBindus}/8 vs FROM 5th ${ps.jupiterProgenyHappiness.fromBindus}/8 -> ${ps.jupiterProgenyHappiness.quadrantTitle})`,
-      `- **Mercury Speech (H2 ${ps.mercurySpeech.secondHouseSignName} = ${ps.mercurySpeech.mercuryH2Bindus}/8):** ${ps.mercurySpeech.eloquenceTier} | Contributors to cultivate: ${ps.mercurySpeech.contributingPlanets.map((c) => c.lord).join(", ") || "None"}`,
-      activeRotMd
-        ? `- **Rotated BAV Active Mahadasha (${activeRotMd.dashaPlanet}):** K+T from Planet = **${activeRotMd.rotatedKendraTrikonaBindus}/${activeRotMd.planetTotalBindus} (${activeRotMd.rotatedPercent}%, ${activeRotMd.passesLiteral24 ? ">24" : "<=24"})**${activeRotMd.hasDignityParadox ? ` | ⚠️ ${activeRotMd.paradoxNote}` : ""}`
-        : "",
-      `- **Sade Sati Moon BAV (3 Phases):** ${ss.overallSadeSatiQuality} (${ss.totalMoonBavAcross3Phases}/24) -> ${ss.phases.map((p) => `${p.phase} ${p.signName}:${p.moonBavBindus}/8`).join(" | ")}`,
-      `- **Annual House + Live Jupiter Overlay:** ${ag.synthesis} -> **${ag.growthRating}**`,
-      `- **Shodhya Pinda Mod-27 Sensitive Nakshatras:** ${mod27Str}`,
-    ].filter(Boolean).join("\n");
+      kaushikAshtakavargaSecretsSummary = [
+        `- **Four Character Khandas (Avg 84.25/337):** ${fk.khandas.map((k) => `${k.name} (${k.houses.join("-")})=${k.bindus}`).join(" | ")} -> ${fk.synthesis}`,
+        `- **Seven SAV House-to-House Pairings:** ${pairsStr}`,
+        `- **Sun Immunity (<4 Bindus):** ${ps.sunImmunity.currentStatusLabel} | Low-immunity signs: ${ps.sunImmunity.lowImmunityWindows.map((w) => `${w.signName}(${w.bindus})`).join(", ") || "None"}`,
+        `- **Moon 6+ Harmony & Live Kakshya Mood:** ${ps.moonSecrets.compatibilitySummary} | Active Moon Kakshya #${ps.moonSecrets.activeMoodSlot.kakshyaNumber} (${ps.moonSecrets.activeMoodSlot.lord}): **${ps.moonSecrets.activeMoodSlot.actionCue}**`,
+        `- **Happiness OF vs. FROM:** Mars Property (OF ${ps.marsPropertyHappiness.ofBindus}/8 vs FROM 4th ${ps.marsPropertyHappiness.fromBindus}/8 -> ${ps.marsPropertyHappiness.quadrantTitle}) | Jupiter Progeny (OF ${ps.jupiterProgenyHappiness.ofBindus}/8 vs FROM 5th ${ps.jupiterProgenyHappiness.fromBindus}/8 -> ${ps.jupiterProgenyHappiness.quadrantTitle})`,
+        `- **Mercury Speech (H2 ${ps.mercurySpeech.secondHouseSignName} = ${ps.mercurySpeech.mercuryH2Bindus}/8):** ${ps.mercurySpeech.eloquenceTier} | Contributors to cultivate: ${ps.mercurySpeech.contributingPlanets.map((c) => c.lord).join(", ") || "None"}`,
+        activeRotMd
+          ? `- **Rotated BAV Active Mahadasha (${activeRotMd.dashaPlanet}):** K+T from Planet = **${activeRotMd.rotatedKendraTrikonaBindus}/${activeRotMd.planetTotalBindus} (${activeRotMd.rotatedPercent}%, ${activeRotMd.passesLiteral24 ? ">24" : "<=24"})**${activeRotMd.hasDignityParadox ? ` | ⚠️ ${activeRotMd.paradoxNote}` : ""}`
+          : "",
+        `- **Sade Sati Moon BAV (3 Phases):** ${ss.overallSadeSatiQuality} (${ss.totalMoonBavAcross3Phases}/24) -> ${ss.phases.map((p) => `${p.phase} ${p.signName}:${p.moonBavBindus}/8`).join(" | ")}`,
+        `- **Annual House + Live Jupiter Overlay:** ${ag.synthesis} -> **${ag.growthRating}**`,
+        `- **Shodhya Pinda Mod-27 Sensitive Nakshatras:** ${mod27Str}`,
+      ].filter(Boolean).join("\n");
+    }
 
     const goelVarga = generateVargaAshtakavargaReport(natalEphemeris, av);
     const gD9 = goelVarga.priorityVargas.D9;
@@ -500,6 +550,7 @@ export function buildAstroDossier(
       `- **Diagnostic Scope:** ${ls.shadbalaVsAshtakavargaNote} ${ls.brahmaVakyaDisclaimer}`,
     ].join("\n");
   } catch (_) {}
+  }
 
   // 9A. Complete 12 Houses (Bhava) Occupancy & Lordship Matrix
   const HOUSE_NAMES_SANSKRIT = [
@@ -526,19 +577,33 @@ export function buildAstroDossier(
     houseLagnas[h] = [];
   }
 
+  const bhavaChalitMethod = natalEphemeris.houses?.system === "Equal" ? "equal_chalit" : "sripati";
+  let bhavaChalitResult: ReturnType<typeof calculateBhavaChalitChart> | null = null;
+  const chalitById = new Map<string, ReturnType<typeof calculateBhavaChalitChart>["entities"][number]>();
+  try {
+    bhavaChalitResult = calculateBhavaChalitChart(natalEphemeris, bhavaChalitMethod, false, false);
+    bhavaChalitResult.entities.forEach((ent) => chalitById.set(ent.id, ent));
+  } catch (_) {}
+
   Object.values(natalEphemeris.planets).forEach((p) => {
     const isRetro = p.isRetrograde ? " [R]" : "";
-    const nameStr = `${p.name}${isRetro} (${(p.siderealLongitude % 30).toFixed(1)}°)`;
-    if (houseOccupants[p.house]) {
-      houseOccupants[p.house].push(nameStr);
+    const rashiIdx = Math.floor(((p.siderealLongitude % 360) + 360) % 360 / 30);
+    const wholeSignHouse = ((rashiIdx - ascRashiIdx + 12) % 12) + 1;
+    const chEnt = chalitById.get(p.id);
+    const chalitTag = chEnt && chEnt.chalitHouse !== wholeSignHouse ? ` [BC->H${chEnt.chalitHouse}]` : "";
+    const nameStr = `${p.name}${isRetro} (${(p.siderealLongitude % 30).toFixed(1)}°)${chalitTag}`;
+    if (houseOccupants[wholeSignHouse]) {
+      houseOccupants[wholeSignHouse].push(nameStr);
     }
   });
 
   if (natalEphemeris.upagrahas) {
     Object.values(natalEphemeris.upagrahas).forEach((u) => {
+      const rashiIdx = Math.floor(((u.siderealLongitude % 360) + 360) % 360 / 30);
+      const wholeSignHouse = ((rashiIdx - ascRashiIdx + 12) % 12) + 1;
       const uStr = `${u.name} (${(u.siderealLongitude % 30).toFixed(1)}°)`;
-      if (houseUpagrahas[u.house]) {
-        houseUpagrahas[u.house].push(uStr);
+      if (houseUpagrahas[wholeSignHouse]) {
+        houseUpagrahas[wholeSignHouse].push(uStr);
       }
     });
   }
@@ -547,8 +612,10 @@ export function buildAstroDossier(
   try {
     allLagnas = calculateAllLagnas(natalEphemeris);
     allLagnas.forEach((l) => {
-      if (houseLagnas[l.house]) {
-        houseLagnas[l.house].push(`${l.code} (${(l.siderealLongitude % 30).toFixed(1)}°)`);
+      const rashiIdx = Math.floor(((l.siderealLongitude % 360) + 360) % 360 / 30);
+      const wholeSignHouse = ((rashiIdx - ascRashiIdx + 12) % 12) + 1;
+      if (houseLagnas[wholeSignHouse]) {
+        houseLagnas[wholeSignHouse].push(`${l.code} (${(l.siderealLongitude % 30).toFixed(1)}°)`);
       }
     });
   } catch (_) {}
@@ -565,19 +632,50 @@ export function buildAstroDossier(
     );
   }
 
-  // 9B. Natal Planetary Positions (D1 Navagrahas & Outer Planets)
+  // 9B. Natal Planetary Positions (D1 Navagrahas & Outer Planets + Bhava Chalit Distinction)
   const planetsSummary: string[] = [];
   Object.values(natalEphemeris.planets).forEach((p) => {
-    const rashiIdx = Math.floor(p.siderealLongitude / 30);
+    const rashiIdx = Math.floor(((p.siderealLongitude % 360) + 360) % 360 / 30);
     const rashi = RASHI_NAMES[rashiIdx];
+    const wholeSignHouse = ((rashiIdx - ascRashiIdx + 12) % 12) + 1;
+    const chEnt = chalitById.get(p.id);
+    const chalitSuffix =
+      chEnt && chEnt.chalitHouse !== wholeSignHouse
+        ? ` | **Sripati Bhava Chalit: House ${chEnt.chalitHouse}** (Rashi stays ${rashi.englishName})`
+        : "";
     const deg = (p.siderealLongitude % 30).toFixed(2);
     const isRetro = p.isRetrograde ? " [Retrograde / वक्री]" : " [Direct / मार्गी]";
     const isCombust = (p as any).isCombust ? " ⚠️ [Combust / अस्त]" : "";
     const speed = p.speed ? ` • Speed: ${p.speed.toFixed(2)}°/day` : "";
     planetsSummary.push(
-      `- **${p.name} (${p.symbol}):** **House ${p.house}** in **${rashi.englishName} (${rashi.sanskritName})** at **${deg}°** (${p.siderealLongitude.toFixed(2)}° absolute) in **${p.nakshatra.sanskritName} Pada ${p.nakshatra.pada}** (Lord: ${p.nakshatra.lord})${isRetro}${isCombust}${speed}`
+      `- **${p.name} (${p.symbol}):** **House ${wholeSignHouse}** in **${rashi.englishName} (${rashi.sanskritName})** at **${deg}°** (${p.siderealLongitude.toFixed(2)}° absolute) in **${p.nakshatra.sanskritName} Pada ${p.nakshatra.pada}** (Lord: ${p.nakshatra.lord})${isRetro}${isCombust}${speed}${chalitSuffix}`
     );
   });
+
+  // 9E. Bhava Chalita (Sripati) House Shifts, Sandhi Proximity & Karakamsha (KL) Synthesis
+  const bhavaChalitSectionLines: string[] = [];
+  if (bhavaChalitResult) {
+    const shiftedEntities = bhavaChalitResult.entities.filter((e) => e.shifted !== "same");
+    const sandhiWarnings = bhavaChalitResult.entities
+      .filter((e) => {
+        const cusp = bhavaChalitResult!.houses[e.chalitHouse - 1];
+        if (!cusp) return false;
+        const dStart = Math.abs((((e.siderealLongitude - cusp.sandhiStart) + 540) % 360) - 180);
+        const dEnd = Math.abs((((e.siderealLongitude - cusp.sandhiEnd) + 540) % 360) - 180);
+        return Math.min(dStart, dEnd) < 3.0;
+      })
+      .map((e) => `${e.name} (within 3° of H${e.chalitHouse} Bhava Sandhi)`);
+    bhavaChalitSectionLines.push(
+      `- **Configured House System:** **${natalEphemeris.houses?.system || "WholeSign"}** (D1 Rashi Sign Matrix above uses strict WholeSign rashis for lordship & dignity; Sripati Chalit shifts below govern house-event delivery).`,
+      shiftedEntities.length > 0
+        ? `- **Shifted Planets (D1 Rashi House ≠ Sripati Bhava Chalit House — ${shiftedEntities.length} total):** ${shiftedEntities.map((e) => `**${e.name}** (${e.rashi.englishName} ${e.degInSign.toFixed(1)}°): D1 House ${e.d1House} → **Bhava Chalit House ${e.chalitHouse}** [${e.shifted}]`).join(" | ")}`
+        : "- **Shifted Planets:** None (all classical planets occupy the same house in WholeSign D1 and Sripati Bhava Chalit).",
+      `- **Bhava Sandhi (<3° Cusp Transition) Sensitivity:** ${sandhiWarnings.length > 0 ? sandhiWarnings.join(" • ") : "None (all planets well inside Bhava Madhya orbs)."}`,
+      karakamshaBrief ? `- **Jaimini Karakamsha (KL) & Swamsha Axis:** ${karakamshaBrief}` : ""
+    );
+  } else if (karakamshaBrief) {
+    bhavaChalitSectionLines.push(`- **Jaimini Karakamsha (KL) & Swamsha Axis:** ${karakamshaBrief}`);
+  }
 
   // 9C. 11 Classical Upagrahas & Sub-Planets (छाया ग्रह एवं उपग्रह स्थिति)
   const upagrahasFormatted: string[] = [];
@@ -599,31 +697,40 @@ export function buildAstroDossier(
 
   // 10. B.V. Raman 300 Yogas with Potency & Bhanga Analysis
   const ramanAnalysis = evaluateRamanYogas(natalEphemeris);
-  const yogaActivation = mapYogaActivationTimeline(ramanAnalysis.yogas, dasha);
+  let activeYogasFormatted = "- Condensed for utility focus.";
+  let lifelongYogasFormatted = "- Standard constitutional distribution.";
+  let upcomingYogasFormatted = "- Condensed for utility focus.";
+  let cancelledYogasFormatted = "- No cancelled or corrupt combinations detected.";
+  let dominantLifeTheme = "Balanced evolutionary path";
 
-  const activeYogasFormatted = yogaActivation.currentlyActive.length > 0
-    ? yogaActivation.currentlyActive
-        .map((r) => "- **" + r.yoga.name + " (" + r.yoga.sanskritName + ")** [Potency: " + r.yoga.potencyPercent + "%] -> " + r.timingDescription + " | Effects: " + r.yoga.practicalEffects)
-        .join("\n")
-    : "- No high-potency event yogas active in this specific sub-period. Results unfold via general Dasha lordship significations.";
+  if (!isFastUtilitySlice) {
+    const yogaActivation = mapYogaActivationTimeline(ramanAnalysis.yogas, dasha);
+    dominantLifeTheme = yogaActivation.dominantLifeTheme;
 
-  const lifelongYogasFormatted = yogaActivation.lifelongYogas.length > 0
-    ? yogaActivation.lifelongYogas
-        .map((r) => "- **" + r.yoga.name + " (" + r.yoga.sanskritName + ")** -> " + r.yoga.classicalDescription + " | Lifelong Trait: " + r.yoga.practicalEffects)
-        .join("\n")
-    : "- Standard constitutional distribution.";
+    activeYogasFormatted = yogaActivation.currentlyActive.length > 0
+      ? yogaActivation.currentlyActive
+          .map((r) => "- **" + r.yoga.name + " (" + r.yoga.sanskritName + ")** [Potency: " + r.yoga.potencyPercent + "%] -> " + r.timingDescription + " | Effects: " + r.yoga.practicalEffects)
+          .join("\n")
+      : "- No high-potency event yogas active in this specific sub-period. Results unfold via general Dasha lordship significations.";
 
-  const upcomingYogasFormatted = yogaActivation.upcomingYogas.slice(0, 4).length > 0
-    ? yogaActivation.upcomingYogas.slice(0, 4)
-        .map((r) => "- **" + r.yoga.name + "** [Potency: " + r.yoga.potencyPercent + "%] -> " + r.timingDescription)
-        .join("\n")
-    : "- All major yogas have completed primary cycles or remain dormant.";
+    lifelongYogasFormatted = yogaActivation.lifelongYogas.length > 0
+      ? yogaActivation.lifelongYogas
+          .map((r) => "- **" + r.yoga.name + " (" + r.yoga.sanskritName + ")** -> " + r.yoga.classicalDescription + " | Lifelong Trait: " + r.yoga.practicalEffects)
+          .join("\n")
+      : "- Standard constitutional distribution.";
 
-  const cancelledYogasFormatted = yogaActivation.cancelledYogas.length > 0
-    ? yogaActivation.cancelledYogas
-        .map((r) => "- **" + r.yoga.name + "**: " + r.timingDescription)
-        .join("\n")
-    : "- No cancelled or corrupt combinations detected.";
+    upcomingYogasFormatted = yogaActivation.upcomingYogas.slice(0, 4).length > 0
+      ? yogaActivation.upcomingYogas.slice(0, 4)
+          .map((r) => "- **" + r.yoga.name + "** [Potency: " + r.yoga.potencyPercent + "%] -> " + r.timingDescription)
+          .join("\n")
+      : "- All major yogas have completed primary cycles or remain dormant.";
+
+    cancelledYogasFormatted = yogaActivation.cancelledYogas.length > 0
+      ? yogaActivation.cancelledYogas
+          .map((r) => "- **" + r.yoga.name + "**: " + r.timingDescription)
+          .join("\n")
+      : "- No cancelled or corrupt combinations detected.";
+  }
 
   const functionalRolesFormatted = Object.entries(ramanAnalysis.functionalRoles)
     .map(([graha, role]) => "- **" + graha + ":** " + role)
@@ -650,13 +757,16 @@ export function buildAstroDossier(
         "- **Active Deha Dasha (DD • Level 6 Final, Udu Dasas Sec. 5.4.4):** " + activeDasha.dehadasha.name + " (" + activeDasha.dehadasha.hindiName + ") [" + activeDasha.ddStart.toLocaleTimeString() + " to " + activeDasha.ddEnd.toLocaleTimeString() + "] -> " + activeDasha.bphsDdEffect,
         "- **Recent Past Dasha Windows (For BTR & Past Event Verification):** " + (recentPastPeriods || "Early childhood"),
         "- **Dasha Progress:** " + activeDasha.percentageCompleteMD + "% of MD, " + activeDasha.percentageCompleteAD + "% of AD, " + activeDasha.percentageCompletePD + "% of PD, " + activeDasha.percentageCompleteSD + "% of SD, " + activeDasha.percentageCompletePrD + "% of PrD, " + activeDasha.percentageCompleteDD + "% of DD completed.",
-        "- **Dominant Operational Theme:** " + yogaActivation.dominantLifeTheme,
-        "- **Complete 6-Level ('Until Last') Sub-Period Schedules (PD → Sookshma → Prana → Deha):**\n" + formatChatbotSixLevelSchedule(dasha),
+        "- **Dominant Operational Theme:** " + dominantLifeTheme,
+        need("dasha_timing", "btr_verification", "panchang_muhurta")
+          ? "- **Complete 6-Level ('Until Last') Sub-Period Schedules (PD → Sookshma → Prana → Deha):**\n" + formatChatbotSixLevelSchedule(dasha)
+          : "- **Extended 6-Level Dasha Tree:** Active levels listed above; ask about Dasha timing to expand full Prana/Deha tables.",
       ].join("\n")
     : "- Dasha calculated.";
 
   // 11. 12 Bhavas Tripartite Judgement (How to Judge a Horoscope)
   let bhavaJudgementSummary = "";
+  if (!isFastUtilitySlice) {
   try {
     const bj = evaluate12BhavasJudgement(natalEphemeris);
     const top3 = Object.values(bj.bhavas).sort((a, b) => b.compositeScore - a.compositeScore).slice(0, 3);
@@ -673,9 +783,11 @@ export function buildAstroDossier(
       bottom2Str,
     ].join("\n");
   } catch (_) {}
+  }
 
   // 12. Badhaka Sthana & Planetary Avasthas (Scientific Hindu Astrology)
   let badhakaAvasthasSummary = "";
+  if (!isFastUtilitySlice) {
   try {
     const ba = calculateBadhakaAvasthas(natalEphemeris, activeDashaLords);
     const avasthaList = Object.values(ba.avasthas)
@@ -692,9 +804,11 @@ export function buildAstroDossier(
       avasthaList,
     ].join("\n");
   } catch (_) {}
+  }
 
   // 13. Bhrigu Nandi Nadi (BNN) & Bhrigu Saral Paddhati (BSP Age Triggers)
   let bhriguSummary = "";
+  if (!isFastUtilitySlice) {
   try {
     const bnn = evaluateBhriguNadi(natalEphemeris, evaluationDate);
     const quadSummary = Object.entries(bnn.directionalClusters)
@@ -718,6 +832,7 @@ export function buildAstroDossier(
       "- **Karma Nadi Path (Saturn Vocation):** " + bnn.karmaProfile.synthesisVerdict,
     ].join("\n");
   } catch (_) {}
+  }
 
   // 14. K.N. Rao Karma & Rebirth Intelligence
   let karmaSummary = "";
@@ -743,7 +858,7 @@ export function buildAstroDossier(
 
   // 15. K.N. Rao Double Transit (DTP) & PAC-DARES
   let dtpSummary = "";
-  if (need("career", "btr_verification", "progeny_children")) {
+  if (need("career", "marriage", "btr_verification", "progeny_children", "dasha_timing")) {
   try {
     const dtp = calculateDoubleTransit(natalEphemeris, transitEphemeris);
     const milestonesStr = Object.values(dtp.milestones)
@@ -825,7 +940,7 @@ export function buildAstroDossier(
 
   // 19. Parashari Multi-Dasha & Yogini Dasha
   let multiDashaSummary = "";
-  if (isAll) {
+  if (need("career", "marriage", "progeny_children", "dasha_timing", "spirituality")) {
   try {
     const multiDasha = evaluateMultiDashaSystems(natalEphemeris, evaluationDate);
     const eligibleCond = multiDasha.conditionalEligibilities
@@ -864,7 +979,7 @@ export function buildAstroDossier(
 
   // 20B. BPHS Karmic Curses (Ch. 83) & Arishta Janma Shantis (Ch. 85-96)
   let bphsKarmicSummary = "";
-  if (need("marriage", "progeny_children", "remedies_health")) {
+  if (need("marriage", "progeny_children", "remedies_health", "spirituality")) {
   try {
     const ks = synthesizeBphsKarmicShanti(natalEphemeris);
     const activeCurseList = ks.curses.filter((c) => c.isActive).map((c) => `${c.name} [${c.severity}] (${c.classicalRemedy.sanskritTitle})`);
@@ -1588,7 +1703,7 @@ export function buildAstroDossier(
 
   // 54. D-60 Shashtiamsha 60 Deities & Bhrigu Chakra Paddhati (BCP)
   let shashtiamshaBcpSummary = "";
-  if (need("remedies_health")) {
+  if (need("remedies_health", "spirituality")) {
   try {
     const d60 = evaluateShashtiamsha(natalEphemeris);
     const nativeAge = Math.max(1, evaluationDate.getFullYear() - birthDate.getFullYear());
@@ -1611,7 +1726,7 @@ export function buildAstroDossier(
 
   // 55. Maharshi Patanjali Yoga Sutras & Astrological Chakra Sadhana
   let patanjaliYogaSummary = "";
-  if (need("remedies_health")) {
+  if (need("remedies_health", "spirituality")) {
   try {
     const py = evaluatePatanjaliYoga(natalEphemeris);
     const chakrasStr = py.chakras.map((c) => `  - **${c.chakraNumber}. ${c.sanskritName} (${c.englishName}):** ${c.balanceScore}% (${c.status.split(" ")[0]}) | Grahas: ${c.rulingGrahas.join(", ")} | Asana: ${c.recommendedAsana} | Pranayama: ${c.recommendedPranayama} | Bija: ${c.bijaMantra}`).join("\n");
@@ -1896,7 +2011,9 @@ export function buildAstroDossier(
     ].join("\n");
   } catch (_) {}
 
-  const decisionGates = calculatePredictiveDecisionGates(natalEphemeris, transitEphemeris, evaluationDate);
+  const decisionGates = !isFastUtilitySlice
+    ? calculatePredictiveDecisionGates(natalEphemeris, transitEphemeris, evaluationDate)
+    : null;
 
   // 61. Job vs Business & D-10 Dasamsa Career Phala (Unified Multi-Book & Handwritten Rules)
   let careerDossierSummary = "";
@@ -2140,7 +2257,7 @@ export function buildAstroDossier(
 
   // 72. Classical & Personalized Vastu Shastra Blueprint (Samarāṅgaṇa-Sūtradhāra & Dr. D.N. Shukla)
   let vastuSummary = "";
-  if (isAll) {
+  if (need("vastu")) {
   try {
     const moonNak = natalEphemeris.planets.Moon?.nakshatra.sanskritName || "Ashwini";
     const ascSign = natalEphemeris.ascendant.rashi.englishName;
@@ -2207,7 +2324,7 @@ export function buildAstroDossier(
 
   // 75. Classical Gochara Vedha & Real-Time Transit Telemetry (Phaladeepika Ch. 26)
   let gocharaVedhaSummary = "";
-  if (need("career", "marriage", "remedies_health")) {
+  if (need("career", "marriage", "remedies_health", "dasha_timing")) {
   try {
     const transitLines = gochar.transits.map((t) => {
       let statusIcon = "🟢";
@@ -2239,7 +2356,7 @@ export function buildAstroDossier(
 
   // 76. Acharya Vishnukripa Rahu & Ketu Conjunctions Master Dossier
   let rahuConjunctionsSummary = "";
-  if (need("career", "marriage", "remedies_health")) {
+  if (need("career", "marriage", "remedies_health", "spirituality")) {
   try {
     const rc = detectRahuConjunctions(natalEphemeris);
     const conjLines = rc.conjunctions.map((c) => {
@@ -2399,7 +2516,7 @@ export function buildAstroDossier(
 
   // 86. Medhaj Astro MKS, Rahu-Ketu Past Life Roots & Saturn Cosmic Law (Sessions 71, 72 & 74)
   let medhajMksPastLifeSummary = "";
-  if (need("career", "marriage", "remedies_health")) {
+  if (need("career", "marriage", "remedies_health", "spirituality")) {
   try {
     const medhajMksMaster = generateMedhajMksPastLifeMasterReport(natalEphemeris, birthDate, evaluationDate);
     medhajMksPastLifeSummary = medhajMksMaster.masterExecutiveSummary;
@@ -2417,7 +2534,7 @@ export function buildAstroDossier(
 
   // 88. Agni Transits in Fire Signs, Divine Lineage Triad & Dual Sign Matrix (Sessions 90, 91 & 92)
   let agniTransitLineageSummary = "";
-  if (need("remedies_health")) {
+  if (need("remedies_health", "spirituality")) {
   try {
     const agniMaster = generateAgniTransitLineageReport(natalEphemeris, transitEphemeris);
     agniTransitLineageSummary = agniMaster.executiveSummary;
@@ -2488,7 +2605,7 @@ export function buildAstroDossier(
 
   // 96. Three Rishis Modality Framework, Sacred Lineage Deities & Sign Lord Blind Spots (Sessions 93, 94 & 95)
   let rishiDrekkanaSummary = "";
-  if (need("career", "remedies_health")) {
+  if (need("career", "remedies_health", "spirituality")) {
   try {
     const rishiDrekkanaReport = generateRishiDrekkanaMasterReport(natalEphemeris, evaluationDate);
     rishiDrekkanaSummary = rishiDrekkanaReport.masterDossierSummary;
@@ -2504,59 +2621,63 @@ export function buildAstroDossier(
     "- **Birth Location:** " + location.cityName + (location.country ? ", " + location.country : "") + " (Lat: " + location.latitude.toFixed(2) + "°, Lon: " + location.longitude.toFixed(2) + "°)",
     "- **Ayanamsha Model:** " + natalEphemeris.ayanamshaType + " (" + natalEphemeris.ayanamshaValue.toFixed(3) + "°)",
     "",
-    "#### 🎯 0. EXECUTIVE PRE-COMPUTED PREDICTIVE DECISION GATES (VERIFIED MATHEMATICAL TRUTHS):",
-    "- 💼 **CAREER & WEALTH GATE:**",
-    "  - 10th House: " + decisionGates.careerGate.tenthHouseSign + " | 10th Lord: " + decisionGates.careerGate.tenthLord + " in House " + decisionGates.careerGate.tenthLordHouse + " (" + decisionGates.careerGate.tenthLordDignity + ") | Occupants: " + (decisionGates.careerGate.tenthHouseOccupants.join(", ") || "None"),
-    "  - Amatyakaraka (AmK): " + decisionGates.careerGate.amatyakaraka.planet + " in " + decisionGates.careerGate.amatyakaraka.rashi + " (House " + decisionGates.careerGate.amatyakaraka.house + ", " + decisionGates.careerGate.amatyakaraka.dignity + ")",
-    "  - D10 Dashamsha 10th Lord: " + decisionGates.careerGate.d10TenthLord + " in " + decisionGates.careerGate.d10TenthLordRashi,
-    "  - Double Transit Active on 10th/10th Lord: " + (decisionGates.careerGate.isDoubleTransitOn10th || decisionGates.careerGate.isDoubleTransitOn10thLord ? "YES (Active Catalyst)" : "NO (Standard)"),
-    "  - Rajya Prapti / Dhana Potential: " + (decisionGates.careerGate.hasRajyaPraptiYoga ? "Strong Rajya Prapti Yoga Present" : "Standard Growth") + " | Active Dhana Houses: " + decisionGates.careerGate.activeDhanaHouses.join(", "),
-    "  - Bhagyodaya Fortune Rise Ages: " + decisionGates.careerGate.primaryBhagyodayaAges.join(", ") + " Years",
-    "  - **Career Verdict & Timing Window:** " + decisionGates.careerGate.careerVerdict + " -> **" + decisionGates.careerGate.timingWindow + "**",
-    "",
-    "- 💍 **MARRIAGE & RELATIONSHIP GATE:**",
-    "  - 7th House: " + decisionGates.marriageGate.seventhHouseSign + " | 7th Lord: " + decisionGates.marriageGate.seventhLord + " in House " + decisionGates.marriageGate.seventhLordHouse + " (" + decisionGates.marriageGate.seventhLordDignity + ") | Occupants: " + (decisionGates.marriageGate.seventhHouseOccupants.join(", ") || "None"),
-    "  - D9 Navamsha Lagna: " + decisionGates.marriageGate.d9LagnaSign + " (Occupants: " + (decisionGates.marriageGate.d9LagnaOccupants.join(", ") || "None") + ") | D9 7th Lord: " + decisionGates.marriageGate.d9SeventhLord + " in " + decisionGates.marriageGate.d9SeventhLordRashi,
-    "  - Chara Darakaraka (DK): " + decisionGates.marriageGate.darakaraka.planet + " in " + decisionGates.marriageGate.darakaraka.rashi + " (House " + decisionGates.marriageGate.darakaraka.house + ") | Upapada Lagna (UL): " + decisionGates.marriageGate.upapadaLagnaRashi,
-    "  - Double Transit Active on 7th/7th Lord: " + (decisionGates.marriageGate.isDoubleTransitOn7th || decisionGates.marriageGate.isDoubleTransitOn7thLord ? "YES (Marriage Gate Active)" : "NO (Maturity Focus)"),
-    "  - Manglik Status: " + (decisionGates.marriageGate.isManglik ? (decisionGates.marriageGate.isManglikCancelled ? "Manglik Cancelled (" + decisionGates.marriageGate.manglikBhangaReason + ")" : "Active Manglik") : "Non-Manglik"),
-    "  - Saturn/Ketu/Mars in D9 Lagna Fact: " + (decisionGates.marriageGate.delayIndicatorSaturnD9Lagna ? "Saturn in D9 Lagna -> Vilamba Vivaha (Delay to Age 28-32+), NOT Denial" : decisionGates.marriageGate.delayIndicatorKetuD9Lagna ? "Ketu in D9 Lagna -> Spiritual Connection" : "Normal Disposition"),
-    "  - **Marriage Promise & Timing Window:** **" + decisionGates.marriageGate.marriagePromiseStatus + "** -> **" + decisionGates.marriageGate.timingWindow + "**",
-    "  - Spouse Archetype: " + decisionGates.marriageGate.spouseProfile.temperament + " • Direction: " + decisionGates.marriageGate.spouseProfile.direction,
-    "",
-    "- 🩺 **HEALTH & VITALITY GATE:**",
-    "  - Lagna Lord: " + decisionGates.healthGate.lagnaLord + " in House " + decisionGates.healthGate.lagnaLordHouse + " (" + decisionGates.healthGate.lagnaLordDignity + ") | Vitality: **" + decisionGates.healthGate.vitalityStatus + "**",
-    "  - Viparita Raja Yogas: Harsha (" + (decisionGates.healthGate.hasHarshaYoga ? "YES" : "NO") + "), Sarala (" + (decisionGates.healthGate.hasSaralaYoga ? "YES" : "NO") + "), Vimala (" + (decisionGates.healthGate.hasVimalaYoga ? "YES" : "NO") + ")",
-    "  - Dominant Tridosha Constitution: " + decisionGates.healthGate.primaryTridoshaDominance,
-    "  - Prescribed Lifestyle Remedy: " + decisionGates.healthGate.vitalityPrescription,
-    "",
-    "- 🎓 **EDUCATION & CAREER STREAMS GATE:**",
-    "  - 5th House Lord: " + decisionGates.educationGate.fifthLord + " in House " + decisionGates.educationGate.fifthLordHouse + " (" + decisionGates.educationGate.fifthLordDignity + ") | D24 5th Lord: " + decisionGates.educationGate.d24FifthLord,
-    "  - Mercury Dignity: " + decisionGates.educationGate.mercuryDignity + " | Jupiter Dignity: " + decisionGates.educationGate.jupiterDignity,
-    "  - Recommended Fields: **" + decisionGates.educationGate.recommendedStreams.join(", ") + "** | Exam Potential: **" + decisionGates.educationGate.competitiveExamPotential + "**",
-    "",
-    "#### 🌐 0Z. 360° OMNI-ASPECT MATRIX & WEIGHTED PROBABILITY VECTORS (FULL-SPECTRUM SYNTHESIS):",
-    "- **Deterministic Weighted Probability Scores across 5 Life Vectors:**",
-    "  - 💼 **Career & Status:** **" + omniMatrix.lifeVectorScores.career.favorablePct + "% Favorable** vs **" + omniMatrix.lifeVectorScores.career.frictionPct + "% Friction** • Status: *" + omniMatrix.lifeVectorScores.career.statusTitle + "* | Window: **" + omniMatrix.lifeVectorScores.career.timingWindow + "**",
-    "    - *Key Drivers:* " + omniMatrix.lifeVectorScores.career.primaryDrivers.join(" | "),
-    "    - *Practical Action:* " + omniMatrix.lifeVectorScores.career.practicalAction,
-    "  - 💰 **Wealth & Inflow:** **" + omniMatrix.lifeVectorScores.wealth.favorablePct + "% Favorable** vs **" + omniMatrix.lifeVectorScores.wealth.frictionPct + "% Friction** • Status: *" + omniMatrix.lifeVectorScores.wealth.statusTitle + "* | Window: **" + omniMatrix.lifeVectorScores.wealth.timingWindow + "**",
-    "    - *Key Drivers:* " + omniMatrix.lifeVectorScores.wealth.primaryDrivers.join(" | "),
-    "  - 💍 **Marriage & Relationships:** **" + omniMatrix.lifeVectorScores.relationships.favorablePct + "% Favorable** vs **" + omniMatrix.lifeVectorScores.relationships.frictionPct + "% Friction** • Status: *" + omniMatrix.lifeVectorScores.relationships.statusTitle + "*",
-    "  - 🌿 **Vitality & Health:** **" + omniMatrix.lifeVectorScores.health.favorablePct + "% Favorable** vs **" + omniMatrix.lifeVectorScores.health.frictionPct + "% Friction** • Status: *" + omniMatrix.lifeVectorScores.health.statusTitle + "*",
-    "  - 🧘 **Spiritual Mission:** **" + omniMatrix.lifeVectorScores.spirituality.favorablePct + "% Favorable** vs **" + omniMatrix.lifeVectorScores.spirituality.frictionPct + "% Friction** • Status: *" + omniMatrix.lifeVectorScores.spirituality.statusTitle + "*",
-    "- **Planetary Nuance & Neecha-Vakri Inversions (Uttara Kalamrita 2.6):**",
-    (omniMatrix.neechaVakriPlanets.filter((p) => p.isNeechaVakri || p.isUcchaVakri).map((p) => "  - 🔄 **" + p.name + " in " + p.signName + " (House " + p.house + "):** " + p.classicalVerdict + " -> *" + p.actionGuidance + "*").join("\n") || "  - All planets operating in normal direct/dignity parameters."),
-    "- **Multi-Tier Combustion Nuance & Shastric Immunity Shields:**",
-    (omniMatrix.combustionNuances.filter((c) => c.isCombust).map((c) => "  - 🔥 **" + c.name + " in " + c.signName + " (House " + c.house + "):** " + c.separationDeg + "° from Sun (" + c.combustionTier + ") • Exaltation Shield: " + (c.hasExaltationShield ? "YES (Active Immunity)" : "No") + " • D-9 Decoupled: " + (c.isD9Decoupled ? "YES (" + c.d9PlanetSign + " vs Sun in " + c.d9SunSign + ")" : "No") + " • Immunity Score: **" + c.immunityScore + "%** -> *" + c.effectiveVerdict + "*").join("\n") || "  - No major planetary combustions."),
-    "- **Jaimini Argala & Virodhargala Synthesis (5th/9th Dispositor Resonance):**",
-    "  - Status: " + (omniMatrix.argalaSynthesis.is5thObstructedBy9th ? "5th House Argala filtered by 9th House Virodha" : "Unobstructed Argala"),
-    "  - Karmic Firewall Insight: " + omniMatrix.argalaSynthesis.karmicFirewallExplanation,
-    "- **Double Transit Activation Gates (Jupiter & Saturn):**",
-    "  - " + omniMatrix.doubleTransitGates.doubleTransitSummary,
-    "- **Suggested Context-Aware Inquiries (Dynamic Prompt Chips):**",
-    omniMatrix.suggestedFollowUpChips.map((c) => "  - Chip [" + c.category + "]: \"" + c.label + "\" -> Prompt: \"" + c.prompt + "\"").join("\n"),
-    "",
+    ...(decisionGates ? [
+      "#### 🎯 0. EXECUTIVE PRE-COMPUTED PREDICTIVE DECISION GATES (VERIFIED MATHEMATICAL TRUTHS):",
+      "- 💼 **CAREER & WEALTH GATE:**",
+      "  - 10th House: " + decisionGates.careerGate.tenthHouseSign + " | 10th Lord: " + decisionGates.careerGate.tenthLord + " in House " + decisionGates.careerGate.tenthLordHouse + " (" + decisionGates.careerGate.tenthLordDignity + ") | Occupants: " + (decisionGates.careerGate.tenthHouseOccupants.join(", ") || "None"),
+      "  - Amatyakaraka (AmK): " + decisionGates.careerGate.amatyakaraka.planet + " in " + decisionGates.careerGate.amatyakaraka.rashi + " (House " + decisionGates.careerGate.amatyakaraka.house + ", " + decisionGates.careerGate.amatyakaraka.dignity + ")",
+      "  - D10 Dashamsha 10th Lord: " + decisionGates.careerGate.d10TenthLord + " in " + decisionGates.careerGate.d10TenthLordRashi,
+      "  - Double Transit Active on 10th/10th Lord: " + (decisionGates.careerGate.isDoubleTransitOn10th || decisionGates.careerGate.isDoubleTransitOn10thLord ? "YES (Active Catalyst)" : "NO (Standard)"),
+      "  - Rajya Prapti / Dhana Potential: " + (decisionGates.careerGate.hasRajyaPraptiYoga ? "Strong Rajya Prapti Yoga Present" : "Standard Growth") + " | Active Dhana Houses: " + decisionGates.careerGate.activeDhanaHouses.join(", "),
+      "  - Bhagyodaya Fortune Rise Ages: " + decisionGates.careerGate.primaryBhagyodayaAges.join(", ") + " Years",
+      "  - **Career Verdict & Timing Window:** " + decisionGates.careerGate.careerVerdict + " -> **" + decisionGates.careerGate.timingWindow + "**",
+      "",
+      "- 💍 **MARRIAGE & RELATIONSHIP GATE:**",
+      "  - 7th House: " + decisionGates.marriageGate.seventhHouseSign + " | 7th Lord: " + decisionGates.marriageGate.seventhLord + " in House " + decisionGates.marriageGate.seventhLordHouse + " (" + decisionGates.marriageGate.seventhLordDignity + ") | Occupants: " + (decisionGates.marriageGate.seventhHouseOccupants.join(", ") || "None"),
+      "  - D9 Navamsha Lagna: " + decisionGates.marriageGate.d9LagnaSign + " (Occupants: " + (decisionGates.marriageGate.d9LagnaOccupants.join(", ") || "None") + ") | D9 7th Lord: " + decisionGates.marriageGate.d9SeventhLord + " in " + decisionGates.marriageGate.d9SeventhLordRashi,
+      "  - Chara Darakaraka (DK): " + decisionGates.marriageGate.darakaraka.planet + " in " + decisionGates.marriageGate.darakaraka.rashi + " (House " + decisionGates.marriageGate.darakaraka.house + ") | Upapada Lagna (UL): " + decisionGates.marriageGate.upapadaLagnaRashi,
+      "  - Double Transit Active on 7th/7th Lord: " + (decisionGates.marriageGate.isDoubleTransitOn7th || decisionGates.marriageGate.isDoubleTransitOn7thLord ? "YES (Marriage Gate Active)" : "NO (Maturity Focus)"),
+      "  - Manglik Status: " + (decisionGates.marriageGate.isManglik ? (decisionGates.marriageGate.isManglikCancelled ? "Manglik Cancelled (" + decisionGates.marriageGate.manglikBhangaReason + ")" : "Active Manglik") : "Non-Manglik"),
+      "  - Saturn/Ketu/Mars in D9 Lagna Fact: " + (decisionGates.marriageGate.delayIndicatorSaturnD9Lagna ? "Saturn in D9 Lagna -> Vilamba Vivaha (Delay to Age 28-32+), NOT Denial" : decisionGates.marriageGate.delayIndicatorKetuD9Lagna ? "Ketu in D9 Lagna -> Spiritual Connection" : "Normal Disposition"),
+      "  - **Marriage Promise & Timing Window:** **" + decisionGates.marriageGate.marriagePromiseStatus + "** -> **" + decisionGates.marriageGate.timingWindow + "**",
+      "  - Spouse Archetype: " + decisionGates.marriageGate.spouseProfile.temperament + " • Direction: " + decisionGates.marriageGate.spouseProfile.direction,
+      "",
+      "- 🩺 **HEALTH & VITALITY GATE:**",
+      "  - Lagna Lord: " + decisionGates.healthGate.lagnaLord + " in House " + decisionGates.healthGate.lagnaLordHouse + " (" + decisionGates.healthGate.lagnaLordDignity + ") | Vitality: **" + decisionGates.healthGate.vitalityStatus + "**",
+      "  - Viparita Raja Yogas: Harsha (" + (decisionGates.healthGate.hasHarshaYoga ? "YES" : "NO") + "), Sarala (" + (decisionGates.healthGate.hasSaralaYoga ? "YES" : "NO") + "), Vimala (" + (decisionGates.healthGate.hasVimalaYoga ? "YES" : "NO") + ")",
+      "  - Dominant Tridosha Constitution: " + decisionGates.healthGate.primaryTridoshaDominance,
+      "  - Prescribed Lifestyle Remedy: " + decisionGates.healthGate.vitalityPrescription,
+      "",
+      "- 🎓 **EDUCATION & CAREER STREAMS GATE:**",
+      "  - 5th House Lord: " + decisionGates.educationGate.fifthLord + " in House " + decisionGates.educationGate.fifthLordHouse + " (" + decisionGates.educationGate.fifthLordDignity + ") | D24 5th Lord: " + decisionGates.educationGate.d24FifthLord,
+      "  - Mercury Dignity: " + decisionGates.educationGate.mercuryDignity + " | Jupiter Dignity: " + decisionGates.educationGate.jupiterDignity,
+      "  - Recommended Fields: **" + decisionGates.educationGate.recommendedStreams.join(", ") + "** | Exam Potential: **" + decisionGates.educationGate.competitiveExamPotential + "**",
+      "",
+    ] : []),
+    ...(omniMatrix ? [
+      "#### 🌐 0Z. 360° OMNI-ASPECT MATRIX & WEIGHTED PROBABILITY VECTORS (FULL-SPECTRUM SYNTHESIS):",
+      "- **Deterministic Weighted Probability Scores across 5 Life Vectors:**",
+      "  - 💼 **Career & Status:** **" + omniMatrix.lifeVectorScores.career.favorablePct + "% Favorable** vs **" + omniMatrix.lifeVectorScores.career.frictionPct + "% Friction** • Status: *" + omniMatrix.lifeVectorScores.career.statusTitle + "* | Window: **" + omniMatrix.lifeVectorScores.career.timingWindow + "**",
+      "    - *Key Drivers:* " + omniMatrix.lifeVectorScores.career.primaryDrivers.join(" | "),
+      "    - *Practical Action:* " + omniMatrix.lifeVectorScores.career.practicalAction,
+      "  - 💰 **Wealth & Inflow:** **" + omniMatrix.lifeVectorScores.wealth.favorablePct + "% Favorable** vs **" + omniMatrix.lifeVectorScores.wealth.frictionPct + "% Friction** • Status: *" + omniMatrix.lifeVectorScores.wealth.statusTitle + "* | Window: **" + omniMatrix.lifeVectorScores.wealth.timingWindow + "**",
+      "    - *Key Drivers:* " + omniMatrix.lifeVectorScores.wealth.primaryDrivers.join(" | "),
+      "  - 💍 **Marriage & Relationships:** **" + omniMatrix.lifeVectorScores.relationships.favorablePct + "% Favorable** vs **" + omniMatrix.lifeVectorScores.relationships.frictionPct + "% Friction** • Status: *" + omniMatrix.lifeVectorScores.relationships.statusTitle + "*",
+      "  - 🌿 **Vitality & Health:** **" + omniMatrix.lifeVectorScores.health.favorablePct + "% Favorable** vs **" + omniMatrix.lifeVectorScores.health.frictionPct + "% Friction** • Status: *" + omniMatrix.lifeVectorScores.health.statusTitle + "*",
+      "  - 🧘 **Spiritual Mission:** **" + omniMatrix.lifeVectorScores.spirituality.favorablePct + "% Favorable** vs **" + omniMatrix.lifeVectorScores.spirituality.frictionPct + "% Friction** • Status: *" + omniMatrix.lifeVectorScores.spirituality.statusTitle + "*",
+      "- **Planetary Nuance & Neecha-Vakri Inversions (Uttara Kalamrita 2.6):**",
+      (omniMatrix.neechaVakriPlanets.filter((p) => p.isNeechaVakri || p.isUcchaVakri).map((p) => "  - 🔄 **" + p.name + " in " + p.signName + " (House " + p.house + "):** " + p.classicalVerdict + " -> *" + p.actionGuidance + "*").join("\n") || "  - All planets operating in normal direct/dignity parameters."),
+      "- **Multi-Tier Combustion Nuance & Shastric Immunity Shields:**",
+      (omniMatrix.combustionNuances.filter((c) => c.isCombust).map((c) => "  - 🔥 **" + c.name + " in " + c.signName + " (House " + c.house + "):** " + c.separationDeg + "° from Sun (" + c.combustionTier + ") • Exaltation Shield: " + (c.hasExaltationShield ? "YES (Active Immunity)" : "No") + " • D-9 Decoupled: " + (c.isD9Decoupled ? "YES (" + c.d9PlanetSign + " vs Sun in " + c.d9SunSign + ")" : "No") + " • Immunity Score: **" + c.immunityScore + "%** -> *" + c.effectiveVerdict + "*").join("\n") || "  - No major planetary combustions."),
+      "- **Jaimini Argala & Virodhargala Synthesis (5th/9th Dispositor Resonance):**",
+      "  - Status: " + (omniMatrix.argalaSynthesis.is5thObstructedBy9th ? "5th House Argala filtered by 9th House Virodha" : "Unobstructed Argala"),
+      "  - Karmic Firewall Insight: " + omniMatrix.argalaSynthesis.karmicFirewallExplanation,
+      "- **Double Transit Activation Gates (Jupiter & Saturn):**",
+      "  - " + omniMatrix.doubleTransitGates.doubleTransitSummary,
+      "- **Suggested Context-Aware Inquiries (Dynamic Prompt Chips):**",
+      omniMatrix.suggestedFollowUpChips.map((c) => "  - Chip [" + c.category + "]: \"" + c.label + "\" -> Prompt: \"" + c.prompt + "\"").join("\n"),
+      "",
+    ] : []),
     "#### 🌟 1. CORE LAGNA & FUNCTIONAL ROLES:",
     "- **Native Gender (लिंग):** " + (gender === "female" ? "Female (स्त्री) ♀" : "Male (पुरुष) ♂"),
     "- **Gender Interpretive Directive:** " + (gender === "female" ? "Apply classical Stree Jataka principles (BPHS Ch. 80 / Varahamihira Ch. 22). When interpreting marriage, relationships, and spouse, treat Jupiter (Guru), 7th Lord, and 8th House (Mangalya Sthana / marital longevity) as primary indicators for husband. For progeny and motherhood, evaluate Kshetra Sphuta and 5th/9th houses." : "When interpreting marriage, relationships, and spouse, treat Venus (Shukra), 7th Lord, and Upapada Lagna (UL) as primary indicators for wife. For progeny and virility, evaluate Beeja Sphuta and 5th/9th houses."),
@@ -2587,37 +2708,54 @@ export function buildAstroDossier(
     "#### 🏛️ 2D. 15 CLASSICAL & SPECIAL LAGNAS MATRIX (सर्वविध लग्न स्थिति):",
     lagnasFormatted.length > 0 ? lagnasFormatted.join("\n") : "- Classical ascendants calculated.",
     "",
-    "#### 🤝 3. PANCHA-DA MAITRI (5-FOLD RELATIONSHIP WITH SIGN DISPOSITOR):",
-    panchadaSummary,
-    "",
-    "#### ⚖️ 4. ISHTA PHALA, KASHTA PHALA & RESIDENTIAL STRENGTH (0-60 SCALE):",
-    ishtaKashtaSummary,
-    "",
-    "#### 📜 5. B.V. RAMAN 300 YOGAS & ACTIVATION TIMELINE:",
-    "- **Currently Active Yogas in Running Dasha (" + (activeDasha ? activeDasha.mahadasha.name + "/" + activeDasha.antardasha.name : "N/A") + "):**",
-    activeYogasFormatted,
-    "",
-    "- **Lifelong Constitutional & Archetypal Yogas:**",
-    lifelongYogasFormatted,
-    "",
-    "- **Upcoming Yogas (Scheduled in Next Dasha Periods):**",
-    upcomingYogasFormatted,
-    "",
-    "- **Cancelled Yogas / Neutralized Doshas (Bhanga Status):**",
-    cancelledYogasFormatted,
-    "",
+    ...(bhavaChalitSectionLines.length > 0 ? [
+      "#### 🧭 2E. BHAVA CHALIT (SRIPATI PADDHATI) HOUSE SHIFTS, SANDHI ALERTS & KARAKAMSHA (KL) SUMMARY:",
+      ...bhavaChalitSectionLines,
+      "",
+    ] : []),
+    ...(panchadaSummary ? [
+      "#### 🤝 3. PANCHA-DA MAITRI (5-FOLD RELATIONSHIP WITH SIGN DISPOSITOR):",
+      panchadaSummary,
+      "",
+    ] : []),
+    ...(ishtaKashtaSummary ? [
+      "#### ⚖️ 4. ISHTA PHALA, KASHTA PHALA & RESIDENTIAL STRENGTH (0-60 SCALE):",
+      ishtaKashtaSummary,
+      "",
+    ] : []),
+    ...(!isFastUtilitySlice ? [
+      "#### 📜 5. B.V. RAMAN 300 YOGAS & ACTIVATION TIMELINE:",
+      "- **Currently Active Yogas in Running Dasha (" + (activeDasha ? activeDasha.mahadasha.name + "/" + activeDasha.antardasha.name : "N/A") + "):**",
+      activeYogasFormatted,
+      "",
+      "- **Lifelong Constitutional & Archetypal Yogas:**",
+      lifelongYogasFormatted,
+      "",
+      "- **Upcoming Yogas (Scheduled in Next Dasha Periods):**",
+      upcomingYogasFormatted,
+      "",
+      "- **Cancelled Yogas / Neutralized Doshas (Bhanga Status):**",
+      cancelledYogasFormatted,
+      "",
+    ] : []),
     "#### 👑 6. CURRENT VIMSHOTTARI DASHA TIMELINE:",
     activeDashaSection,
     "",
-    "#### 🏛️ 7. 12 BHAVAS TRIPARTITE JUDGEMENT (RAMAN HOW TO JUDGE A HOROSCOPE):",
-    bhavaJudgementSummary,
-    "",
-    "#### 🛡️ 8. BADHAKA STHANA & PLANETARY AVASTHAS (SCIENTIFIC HINDU ASTROLOGY):",
-    badhakaAvasthasSummary,
-    "",
-    "#### 📜 9. BHRIGU NANDI NADI (BNN) & BHRIGU SARAL PADDHATI (BSP AGE TRIGGERS):",
-    bhriguSummary,
-    "",
+    ...(bhavaJudgementSummary ? [
+      "#### 🏛️ 7. 12 BHAVAS TRIPARTITE JUDGEMENT (RAMAN HOW TO JUDGE A HOROSCOPE):",
+      bhavaJudgementSummary,
+      "",
+    ] : []),
+    ...(badhakaAvasthasSummary ? [
+      "#### 🛡️ 8. BADHAKA STHANA & PLANETARY AVASTHAS (SCIENTIFIC HINDU ASTROLOGY):",
+      badhakaAvasthasSummary,
+      "",
+    ] : []),
+    ...(bhriguSummary ? [
+      "#### 📜 9. BHRIGU NANDI NADI (BNN) & BHRIGU SARAL PADDHATI (BSP AGE TRIGGERS):",
+      bhriguSummary,
+      "",
+    ] : []),
     "#### 💎 10. DIVISIONAL CHARTS (VARGAS):",
     "- **D9 Navamsha (Dharma, Marriage & Potential):** Lagna in " + d9Chart.ascendant.vargaRashi.englishName + " • Placements: " + d9Summary.join(", "),
     "- **D10 Dashamsha (Career, Profession & Power):** Lagna in " + d10Chart.ascendant.vargaRashi.englishName + " • Placements: " + d10Summary.join(", "),
@@ -2625,12 +2763,16 @@ export function buildAstroDossier(
     "#### ⚖️ 11. JAIMINI CHARA KARAKAS (SOUL & PURPOSE):",
     jaiminiSummary,
     "",
-    "#### ⚡ 12. SHADBALA (PLANETARY STRENGTHS & CAPACITY):",
-    shadbalaSummary,
-    "",
-    "#### 📊 13. ASHTAKAVARGA STRENGTH (BENEFIC POINTS):",
-    ashtakavargaSummary,
-    "",
+    ...(!isFastUtilitySlice ? [
+      "#### ⚡ 12. SHADBALA (PLANETARY STRENGTHS & CAPACITY):",
+      shadbalaSummary,
+      "",
+    ] : []),
+    ...(ashtakavargaSummary ? [
+      "#### 📊 13. ASHTAKAVARGA STRENGTH (BENEFIC POINTS):",
+      ashtakavargaSummary,
+      "",
+    ] : []),
     "#### 🪐 14. SHANI SADE SATI & GOCHAR TRANSITS:",
     "- **Sade Sati Status:** " + gochar.sadeSati.statusTitle + " (" + gochar.sadeSati.phaseName + ")",
     "- **Saturn Transit Position:** House " + gochar.sadeSati.houseFromMoon + " from Natal Moon in " + gochar.sadeSati.saturnTransitRashi,
@@ -2644,8 +2786,11 @@ export function buildAstroDossier(
   ];
 
   // INTENT-BASED SELECTIVE DOSSIER SLICING (4x LATENCY & TOKEN OPTIMIZATION)
-  if (intent === "career") {
+  if (normalizedIntent === "career") {
     lines.push(
+      "",
+      "#### ⏳ 21. CLASSICAL MULTI-DASHA & YOGINI DASHA DOSSIER:",
+      multiDashaSummary,
       "",
       "#### 💼 61. JOB VS BUSINESS, CAREER ORIENTATION & D-10 DASAMSA PHALA DOSSIER (15 CLASSICAL RULES):",
       careerDossierSummary,
@@ -2659,7 +2804,7 @@ export function buildAstroDossier(
       "#### 💎 37. ACHARYA VENKATESHA SHARMA SARVARTHA CHINTAMANI (13 ADHYAYAS) DOSSIER:",
       chintamaniSummary,
       "",
-      "#### 🌟 68. DR. SAMIR TRIPATHI VEDIC MASTER SUITE (INDU LAGNA, AGE TRIGGERS & BAADHAK DYNAMICS):",
+      "#### 🌟 68. CLASSICAL VEDIC MASTER SUITE (INDU LAGNA, AGE TRIGGERS & BAADHAK DYNAMICS):",
       samirTripathiSummary,
       "",
       "#### 🌸 69. RASHI TULYA NAVAMSHA (RTN) & CROSS-VARGA PROJECTION DOSSIER:",
@@ -2678,34 +2823,34 @@ export function buildAstroDossier(
       lifeReportSummary,
       "",
       "#### ⚡ 80. PAKA LAGNA (OPERATING SELF), ANNUAL HOUSE PROGRESSION (VARSHA CHAKRA), NUCLEAR BOMB NODAL SQUARES & 9TH HOUSE BHAGYODAYA DOSSIER:",
-      annualActivationSummary,
+      compactSummaryLines(annualActivationSummary, 12, 1600),
       "",
-      "#### 🪐 81. MEDHAJ ASTRO PLANETARY TRANSITS (GOCHARA), SOMATIC SADE SATI, CONTACT OVERLAYS & GENERATIONAL TELEMETRY DOSSIER:",
-      medhajGocharaSummary,
+      "#### 🪐 81. CLASSICAL PLANETARY TRANSITS (GOCHARA), SOMATIC SADE SATI, CONTACT OVERLAYS & GENERATIONAL TELEMETRY DOSSIER:",
+      compactSummaryLines(medhajGocharaSummary, 12, 1600),
       "",
-      "#### ⚡ 82. MEDHAJ ASTRO PLANETARY ACTIVATIONS, 8/12 MANGLIK YOGA & 5 GEOMETRIC SAMBANDHAS DOSSIER:",
-      medhajActivationSummary,
+      "#### ⚡ 82. PLANETARY ACTIVATIONS, 8/12 MANGLIK YOGA & 5 GEOMETRIC SAMBANDHAS DOSSIER:",
+      compactSummaryLines(medhajActivationSummary, 12, 1600),
       "",
-      "#### 🕉️ 83. MEDHAJ ASTRO ARUDHA LAGNA, CONNECTING JYOTIRLINGA, TIDE THEORY & GRAND RAJ YOGAS DOSSIER (SESSIONS 75–79):",
-      medhajArudhaSummary,
+      "#### 🕉️ 83. ARUDHA LAGNA, CONNECTING JYOTIRLINGA, TIDE THEORY & GRAND RAJ YOGAS DOSSIER:",
+      compactSummaryLines(medhajArudhaSummary, 12, 1600),
       "",
-      "#### 🛡️ 84. MEDHAJ ASTRO BAADHAK THEORY, MULTI-LAGNA AUDIT & RAHU-KETU NODAL DYNAMICS DOSSIER (SESSIONS 82, 84 & 85):",
-      medhajBaadhakSummary,
+      "#### 🛡️ 84. BAADHAK THEORY, MULTI-LAGNA AUDIT & RAHU-KETU NODAL DYNAMICS DOSSIER:",
+      compactSummaryLines(medhajBaadhakSummary, 12, 1600),
       "",
-      "#### 💰 85. MEDHAJ ASTRO INDU LAGNA WEALTH & PROSPERITY MASTERCLASS DOSSIER (SESSIONS 86 & 87):",
-      medhajInduLagnaSummary,
+      "#### 💰 85. INDU LAGNA WEALTH & PROSPERITY MASTERCLASS DOSSIER:",
+      compactSummaryLines(medhajInduLagnaSummary, 12, 1600),
       "",
-      "#### 💀 86. MEDHAJ ASTRO MKS, PAST LIFE ROOTS & SATURN COSMIC LAW DOSSIER (SESSIONS 71, 72 & 74):",
-      medhajMksPastLifeSummary,
+      "#### 💀 86. MARANA KARAKA STHANA (MKS), PAST LIFE ROOTS & SATURN COSMIC LAW DOSSIER:",
+      compactSummaryLines(medhajMksPastLifeSummary, 12, 1600),
       "",
-      "#### 🌪️ 87. MEDHAJ ASTRO RAHU-KETU TRANSIT, ROHINI BHEDANA & REMEDIES DOSSIER (SESSIONS 83, 88 & 89):",
-      medhajRahuKetuTransitSummary,
+      "#### 🌪️ 87. RAHU-KETU TRANSIT, ROHINI BHEDANA & REMEDIES DOSSIER:",
+      compactSummaryLines(medhajRahuKetuTransitSummary, 12, 1600),
       "",
-      "#### ⚖️ 95. PLANETARY DIGNITIES, CONSCIOUS AWARENESS VS. BLIND SPOT & TRANSIT GEOMETRIC AXES DOSSIER (SESSIONS 80 & 81):",
-      uchhaNeechaAwarenessSummary,
+      "#### ⚖️ 95. PLANETARY DIGNITIES, CONSCIOUS AWARENESS VS. BLIND SPOT & TRANSIT GEOMETRIC AXES DOSSIER:",
+      compactSummaryLines(uchhaNeechaAwarenessSummary, 12, 1600),
       "",
-      "#### 🧘 96. THREE RISHIS MODALITY, SACRED LINEAGE DEITIES & SIGN LORD BLIND SPOTS DOSSIER (SESSIONS 93, 94 & 95):",
-      rishiDrekkanaSummary,
+      "#### 🧘 96. THREE RISHIS MODALITY, SACRED LINEAGE DEITIES & SIGN LORD BLIND SPOTS DOSSIER:",
+      compactSummaryLines(rishiDrekkanaSummary, 12, 1600),
       "",
       "#### ☸️ 97. BHARATIYA VIDYA BHAVAN (R.C. DADWAL) PREDICTIVE ASHTAKAVARGA, BAV DASHA/TRANSIT/MUHURTA & LAGNA RESILIENCE DOSSIER:",
       bvbAshtakavargaPredictiveSummary,
@@ -2719,8 +2864,14 @@ export function buildAstroDossier(
       "#### ⏳ 100. V.P. GOEL THREE STAGES OF LIFE (CHILDHOOD H1–4, MIDDLE AGE H5–8, OLD AGE H9–12) & CLASSICAL IDEAL HOUSE BINDUS (25..16 = 337):",
       goelLifeStagesSummary
     );
-  } else if (intent === "marriage") {
+  } else if (normalizedIntent === "marriage") {
     lines.push(
+      "",
+      "#### ⏳ 21. CLASSICAL MULTI-DASHA & YOGINI DASHA DOSSIER:",
+      multiDashaSummary,
+      "",
+      "#### ⚡ 17. K.N. RAO DOUBLE TRANSIT (DTP) & PAC-DARES REAL-TIME TIMING:",
+      dtpSummary,
       "",
       "#### 💍 63. MASTER MULTI-VARGA MARRIAGE, SPOUSE COMPLEXION & SEPARATION SHIELDS (STRI JATAKA) DOSSIER:",
       marriageMasterSummary,
@@ -2749,23 +2900,23 @@ export function buildAstroDossier(
       "#### 🌪️ 76. ACHARYA VISHNUKRIPA RAHU & KETU CONJUNCTIONS MASTER DOSSIER:",
       rahuConjunctionsSummary,
       "",
-      "#### ⚡ 82. MEDHAJ ASTRO PLANETARY ACTIVATIONS, 8/12 MANGLIK YOGA & 5 GEOMETRIC SAMBANDHAS DOSSIER:",
-      medhajActivationSummary,
+      "#### ⚡ 82. PLANETARY ACTIVATIONS, 8/12 MANGLIK YOGA & 5 GEOMETRIC SAMBANDHAS DOSSIER:",
+      compactSummaryLines(medhajActivationSummary, 12, 1600),
       "",
-      "#### 🕉️ 83. MEDHAJ ASTRO ARUDHA LAGNA, CONNECTING JYOTIRLINGA, TIDE THEORY & GRAND RAJ YOGAS DOSSIER (SESSIONS 75–79):",
-      medhajArudhaSummary,
+      "#### 🕉️ 83. ARUDHA LAGNA, CONNECTING JYOTIRLINGA, TIDE THEORY & GRAND RAJ YOGAS DOSSIER:",
+      compactSummaryLines(medhajArudhaSummary, 12, 1600),
       "",
-      "#### 🛡️ 84. MEDHAJ ASTRO BAADHAK THEORY, MULTI-LAGNA AUDIT & RAHU-KETU NODAL DYNAMICS DOSSIER (SESSIONS 82, 84 & 85):",
-      medhajBaadhakSummary,
+      "#### 🛡️ 84. BAADHAK THEORY, MULTI-LAGNA AUDIT & RAHU-KETU NODAL DYNAMICS DOSSIER:",
+      compactSummaryLines(medhajBaadhakSummary, 12, 1600),
       "",
-      "#### 💰 85. MEDHAJ ASTRO INDU LAGNA WEALTH & PROSPERITY MASTERCLASS DOSSIER (SESSIONS 86 & 87):",
-      medhajInduLagnaSummary,
+      "#### 💰 85. INDU LAGNA WEALTH & PROSPERITY MASTERCLASS DOSSIER:",
+      compactSummaryLines(medhajInduLagnaSummary, 12, 1600),
       "",
-      "#### 💀 86. MEDHAJ ASTRO MKS, PAST LIFE ROOTS & SATURN COSMIC LAW DOSSIER (SESSIONS 71, 72 & 74):",
-      medhajMksPastLifeSummary,
+      "#### 💀 86. MARANA KARAKA STHANA (MKS), PAST LIFE ROOTS & SATURN COSMIC LAW DOSSIER:",
+      compactSummaryLines(medhajMksPastLifeSummary, 12, 1600),
       "",
-      "#### 🌪️ 87. MEDHAJ ASTRO RAHU-KETU TRANSIT, ROHINI BHEDANA & REMEDIES DOSSIER (SESSIONS 83, 88 & 89):",
-      medhajRahuKetuTransitSummary,
+      "#### 🌪️ 87. RAHU-KETU TRANSIT, ROHINI BHEDANA & REMEDIES DOSSIER:",
+      compactSummaryLines(medhajRahuKetuTransitSummary, 12, 1600),
       "",
       "#### 📊 99. V.P. GOEL (BVB / SARAL JYOTISH) ASHTAKAVARGA ON DIVISIONAL CHARTS — PERSONAL D1 BASELINES, D9 PRARABDHA, D10 CAREER, D60 SENSITIVITY & VARGA BAV DASHA FILTER:",
       goelVargaAshtakavargaSummary,
@@ -2773,8 +2924,11 @@ export function buildAstroDossier(
       "#### ⏳ 100. V.P. GOEL THREE STAGES OF LIFE (CHILDHOOD H1–4, MIDDLE AGE H5–8, OLD AGE H9–12) & CLASSICAL IDEAL HOUSE BINDUS (25..16 = 337):",
       goelLifeStagesSummary
     );
-  } else if (intent === "progeny_children") {
+  } else if (normalizedIntent === "progeny_children") {
     lines.push(
+      "",
+      "#### ⏳ 21. CLASSICAL MULTI-DASHA & YOGINI DASHA DOSSIER:",
+      multiDashaSummary,
       "",
       "#### 👶 78. PROGENY, CHILDREN & SAPTAMSHA (D-7) SANTANA NIRNAYA DOSSIER:",
       progenyMasterSummary,
@@ -2794,16 +2948,16 @@ export function buildAstroDossier(
       "#### 🌟 71. 27 NAKSHATRA ACTIVATION YEARS & COSMIC AWAKENING DOSSIER:",
       nakshatraActivationSummary
     );
-  } else if (intent === "name_phonetics") {
+  } else if (normalizedIntent === "name_phonetics") {
     lines.push(
       "",
       "#### 🔤 67. VEDIC NAME DECODING, SVARA JYOTISH & CALLING NAME PHONETICS DOSSIER:",
       nameSummary,
       "",
-      "#### 🪷 79. LUNAR ASTRO NAME VIBRATIONAL ENERGY & PARASHARA PLANETARY MATURATION AGES (DEEPANSHU GIRI) DOSSIER:",
+      "#### 🪷 79. ASTRO-PHONETIC NAME VIBRATIONAL ENERGY & PARASHARA PLANETARY MATURATION AGES DOSSIER:",
       lunarAstroNameSummary
     );
-  } else if (intent === "btr_verification") {
+  } else if (normalizedIntent === "btr_verification") {
     lines.push(
       "",
       "#### ⏱️ 73. CLASSICAL BIRTH TIME RECTIFICATION (BTR), PRANAPADA, KUNDA, TATTVA & FULL EVENT DASHA TIMELINE:",
@@ -2824,10 +2978,10 @@ export function buildAstroDossier(
       "#### 🌟 71. 27 NAKSHATRA ACTIVATION YEARS & COSMIC AWAKENING DOSSIER:",
       nakshatraActivationSummary
     );
-  } else if (intent === "panchang_muhurta") {
+  } else if (normalizedIntent === "panchang_muhurta") {
     lines.push(
       "",
-      "#### 🌸 70. DR. SAMIR TRIPATHI CLASSICAL DAILY VEDIC PANCHANGA & ASTRO GUIDANCE DOSSIER:",
+      "#### 🌸 70. CLASSICAL DAILY VEDIC PANCHANGA & ASTRO GUIDANCE DOSSIER:",
       samirPanchangSummary,
       "",
       "#### 🔮 59. SRI NEELAKANTA PRASNA TANTRA 16 TAJIK YOGAS & 12 SAHAMS DOSSIER:",
@@ -2836,7 +2990,85 @@ export function buildAstroDossier(
       "#### 🔮 34. PRASNA MARGA (32 ADHYAYAS) & PRASNA ARUDHA PHALA DOSSIER:",
       prasnaMargaSummary
     );
-  } else if (intent === "remedies_health") {
+  } else if (normalizedIntent === "vastu") {
+    lines.push(
+      "",
+      "#### 🏛️ 72. CLASSICAL VĀSTU ŚĀSTRA, 81-GRID PURUSHA MANDALA & JAIMINI ARUDHA DIRECTIONAL DOSSIER:",
+      vastuSummary,
+      "",
+      "#### 📊 99. V.P. GOEL (BVB / SARAL JYOTISH) ASHTAKAVARGA ON DIVISIONAL CHARTS — PERSONAL D1 BASELINES, D9 PRARABDHA, D10 CAREER, D60 SENSITIVITY & VARGA BAV DASHA FILTER:",
+      goelVargaAshtakavargaSummary,
+      "",
+      "#### ⏳ 100. V.P. GOEL THREE STAGES OF LIFE (CHILDHOOD H1–4, MIDDLE AGE H5–8, OLD AGE H9–12) & CLASSICAL IDEAL HOUSE BINDUS (25..16 = 337):",
+      goelLifeStagesSummary
+    );
+  } else if (normalizedIntent === "ashtakavarga") {
+    lines.push(
+      "",
+      "#### ☸️ 97. BHARATIYA VIDYA BHAVAN (R.C. DADWAL) PREDICTIVE ASHTAKAVARGA, BAV DASHA/TRANSIT/MUHURTA & LAGNA RESILIENCE DOSSIER:",
+      bvbAshtakavargaPredictiveSummary,
+      "",
+      "#### ✨ 98. MANOJ KAUSHIK (BVB) ASHTAKAVARGA SECRETS — 4 KHANDAS, 7 SAV PAIRINGS, PRASTARA SECRETS, ROTATED BAV DASHA, SADE SATI MOON BAV & SHODHYA PINDA MOD-27 NAKSHATRA TRIGGERS:",
+      kaushikAshtakavargaSecretsSummary,
+      "",
+      "#### 📊 99. V.P. GOEL (BVB / SARAL JYOTISH) ASHTAKAVARGA ON DIVISIONAL CHARTS — PERSONAL D1 BASELINES, D9 PRARABDHA, D10 CAREER, D60 SENSITIVITY & VARGA BAV DASHA FILTER:",
+      goelVargaAshtakavargaSummary,
+      "",
+      "#### ⏳ 100. V.P. GOEL THREE STAGES OF LIFE (CHILDHOOD H1–4, MIDDLE AGE H5–8, OLD AGE H9–12) & CLASSICAL IDEAL HOUSE BINDUS (25..16 = 337):",
+      goelLifeStagesSummary
+    );
+  } else if (normalizedIntent === "dasha_timing") {
+    lines.push(
+      "",
+      "#### ⏳ 21. CLASSICAL MULTI-DASHA & YOGINI DASHA DOSSIER:",
+      multiDashaSummary,
+      "",
+      "#### ⚡ 17. K.N. RAO DOUBLE TRANSIT (DTP) & PAC-DARES REAL-TIME TIMING:",
+      dtpSummary,
+      "",
+      "#### ⚡ 75. CLASSICAL GOCHARA VEDHA (TRANSIT OBSTRUCTION & VIPAREETA SHIELDS) DOSSIER:",
+      gocharaVedhaSummary,
+      "",
+      "#### ☸️ 97. BHARATIYA VIDYA BHAVAN (R.C. DADWAL) PREDICTIVE ASHTAKAVARGA, BAV DASHA/TRANSIT/MUHURTA & LAGNA RESILIENCE DOSSIER:",
+      bvbAshtakavargaPredictiveSummary,
+      "",
+      "#### ✨ 98. MANOJ KAUSHIK (BVB) ASHTAKAVARGA SECRETS — 4 KHANDAS, 7 SAV PAIRINGS, PRASTARA SECRETS, ROTATED BAV DASHA, SADE SATI MOON BAV & SHODHYA PINDA MOD-27 NAKSHATRA TRIGGERS:",
+      kaushikAshtakavargaSecretsSummary,
+      "",
+      "#### 📊 99. V.P. GOEL (BVB / SARAL JYOTISH) ASHTAKAVARGA ON DIVISIONAL CHARTS — PERSONAL D1 BASELINES, D9 PRARABDHA, D10 CAREER, D60 SENSITIVITY & VARGA BAV DASHA FILTER:",
+      goelVargaAshtakavargaSummary,
+      "",
+      "#### ⏳ 100. V.P. GOEL THREE STAGES OF LIFE (CHILDHOOD H1–4, MIDDLE AGE H5–8, OLD AGE H9–12) & CLASSICAL IDEAL HOUSE BINDUS (25..16 = 337):",
+      goelLifeStagesSummary
+    );
+  } else if (normalizedIntent === "spirituality") {
+    lines.push(
+      "",
+      "#### ⏳ 21. CLASSICAL MULTI-DASHA & YOGINI DASHA DOSSIER:",
+      multiDashaSummary,
+      "",
+      "#### 🧘 55. MAHARSHI PATANJALI YOGA SUTRAS & CHAKRA SADHANA DOSSIER:",
+      patanjaliYogaSummary,
+      "",
+      "#### 💎 54. D-60 SHASHTIAMSHA (60 DEITIES & SANCHITA KARMA) & BCP AGE WHEEL DOSSIER:",
+      shashtiamshaBcpSummary,
+      "",
+      "#### 🔱 74. BPHS KARMIC CURSES (CH. 83) & ARISHTA JANMA SHĀNTIS (CH. 85–96) DOSSIER:",
+      bphsKarmicSummary,
+      "",
+      "#### 🌪️ 76. ACHARYA VISHNUKRIPA RAHU & KETU CONJUNCTIONS MASTER DOSSIER:",
+      rahuConjunctionsSummary,
+      "",
+      "#### 💀 86. MARANA KARAKA STHANA (MKS), PAST LIFE ROOTS & SATURN COSMIC LAW DOSSIER:",
+      compactSummaryLines(medhajMksPastLifeSummary, 12, 1600),
+      "",
+      "#### 🔥 88. AGNI TRANSITS IN FIRE SIGNS, DIVINE LINEAGE TRIAD & DUAL-SIGN DEGREE BIFURCATION DOSSIER:",
+      compactSummaryLines(agniTransitLineageSummary, 12, 1600),
+      "",
+      "#### 🧘 96. THREE RISHIS MODALITY, SACRED LINEAGE DEITIES & SIGN LORD BLIND SPOTS DOSSIER:",
+      compactSummaryLines(rishiDrekkanaSummary, 12, 1600)
+    );
+  } else if (normalizedIntent === "remedies_health") {
     lines.push(
       "",
       "#### 🌿 40. SUGAM JYOTISH (PRACTICAL PREDICTIVE MANUAL & EVERYDAY REMEDIES) DOSSIER:",
@@ -2863,38 +3095,38 @@ export function buildAstroDossier(
       "#### 🌪️ 76. ACHARYA VISHNUKRIPA RAHU & KETU CONJUNCTIONS MASTER DOSSIER:",
       rahuConjunctionsSummary,
       "",
-      "#### 💀 86. MEDHAJ ASTRO MKS, PAST LIFE ROOTS & SATURN COSMIC LAW DOSSIER (SESSIONS 71, 72 & 74):",
-      medhajMksPastLifeSummary,
+      "#### 💀 86. MARANA KARAKA STHANA (MKS), PAST LIFE ROOTS & SATURN COSMIC LAW DOSSIER:",
+      compactSummaryLines(medhajMksPastLifeSummary, 12, 1600),
       "",
-      "#### 🌪️ 87. MEDHAJ ASTRO RAHU-KETU TRANSIT, ROHINI BHEDANA & REMEDIES DOSSIER (SESSIONS 83, 88 & 89):",
-      medhajRahuKetuTransitSummary,
+      "#### 🌪️ 87. RAHU-KETU TRANSIT, ROHINI BHEDANA & REMEDIES DOSSIER:",
+      compactSummaryLines(medhajRahuKetuTransitSummary, 12, 1600),
       "",
-      "#### 🔥 88. AGNI TRANSITS IN FIRE SIGNS, DIVINE LINEAGE TRIAD & DUAL-SIGN DEGREE BIFURCATION DOSSIER (SESSIONS 90, 91 & 92):",
-      agniTransitLineageSummary,
+      "#### 🔥 88. AGNI TRANSITS IN FIRE SIGNS, DIVINE LINEAGE TRIAD & DUAL-SIGN DEGREE BIFURCATION DOSSIER:",
+      compactSummaryLines(agniTransitLineageSummary, 12, 1600),
       "",
-      "#### 🎯 89. BHAGYA BINDU (PARS FORTUNA) & SECRET CODE OF PLANETS (SESSIONS 97 & 99):",
-      bhagyaBinduSecretCodeSummary,
+      "#### 🎯 89. BHAGYA BINDU (PARS FORTUNA) & SECRET CODE OF PLANETS DOSSIER:",
+      compactSummaryLines(bhagyaBinduSecretCodeSummary, 12, 1600),
       "",
-      "#### 🌿 90. ASTROLOGICAL REMEDIES AS A WAY OF LIFE & THE 40-DAY RULE (SESSION 41):",
-      lifestyleRemediesWayOfLifeSummary,
+      "#### 🌿 90. ASTROLOGICAL REMEDIES AS A WAY OF LIFE & THE 40-DAY RULE:",
+      compactSummaryLines(lifestyleRemediesWayOfLifeSummary, 12, 1600),
       "",
-      "#### 🌌 91. NATAL PANCHANGA DEEP BLUEPRINT, DAGDHA RASHIS, YOGI/AVAYOGI & VISHNU ARMOR (SESSIONS 46, 47, 48, 49, 96, 98):",
-      natalPanchangaDeepSummary,
+      "#### 🌌 91. NATAL PANCHANGA DEEP BLUEPRINT, DAGDHA RASHIS, YOGI/AVAYOGI & VISHNU ARMOR:",
+      compactSummaryLines(natalPanchangaDeepSummary, 12, 1600),
       "",
-      "#### 🐢 92. MAKARA RASHI (CAPRICORN), KURMA AVATARA, SATURN'S 5-FOLD REACH & KALI YUGA REDEMPTION (SESSIONS 36, 37, 38):",
-      makaraKurmaSaturnSummary,
+      "#### 🐢 92. MAKARA RASHI (CAPRICORN), KURMA AVATARA, SATURN'S 5-FOLD REACH & KALI YUGA REDEMPTION:",
+      compactSummaryLines(makaraKurmaSaturnSummary, 12, 1600),
       "",
-      "#### 🏺 93. KUMBHA RASHI (AQUARIUS), BHRIGU BINDU, RAHU TRIAD & BHAIRAVA SHIELD (SESSIONS 39, 40):",
-      kumbhaAquariusRahuSummary,
+      "#### 🏺 93. KUMBHA RASHI (AQUARIUS), BHRIGU BINDU, RAHU TRIAD & BHAIRAVA SHIELD:",
+      compactSummaryLines(kumbhaAquariusRahuSummary, 12, 1600),
       "",
-      "#### 🐟 94. MEENA RASHI (PISCES), KALAPURUSHA SCRIPT OVERLAY, ELEMENTAL IMMUNITY & SPECIAL DRISHTI MATRIX (SESSIONS 42–45):",
-      meenaKalapurushaDrishtiSummary,
+      "#### 🐟 94. MEENA RASHI (PISCES), KALAPURUSHA SCRIPT OVERLAY, ELEMENTAL IMMUNITY & SPECIAL DRISHTI MATRIX:",
+      compactSummaryLines(meenaKalapurushaDrishtiSummary, 12, 1600),
       "",
-      "#### ⚖️ 95. PLANETARY DIGNITIES, CONSCIOUS AWARENESS VS. BLIND SPOT & TRANSIT GEOMETRIC AXES DOSSIER (SESSIONS 80 & 81):",
-      uchhaNeechaAwarenessSummary,
+      "#### ⚖️ 95. PLANETARY DIGNITIES, CONSCIOUS AWARENESS VS. BLIND SPOT & TRANSIT GEOMETRIC AXES DOSSIER:",
+      compactSummaryLines(uchhaNeechaAwarenessSummary, 12, 1600),
       "",
-      "#### 🧘 96. THREE RISHIS MODALITY, SACRED LINEAGE DEITIES & SIGN LORD BLIND SPOTS DOSSIER (SESSIONS 93, 94 & 95):",
-      rishiDrekkanaSummary,
+      "#### 🧘 96. THREE RISHIS MODALITY, SACRED LINEAGE DEITIES & SIGN LORD BLIND SPOTS DOSSIER:",
+      compactSummaryLines(rishiDrekkanaSummary, 12, 1600),
       "",
       "#### ☸️ 97. BHARATIYA VIDYA BHAVAN (R.C. DADWAL) PREDICTIVE ASHTAKAVARGA, BAV DASHA/TRANSIT/MUHURTA & LAGNA RESILIENCE DOSSIER:",
       bvbAshtakavargaPredictiveSummary,
@@ -2909,7 +3141,7 @@ export function buildAstroDossier(
       goelLifeStagesSummary
     );
   } else {
-    // INTENT === "all": FULL 70 SECTIONS ENCYCLOPEDIC DOSSIER
+    // INTENT === "all": FULL ENCYCLOPEDIC DOSSIER (compacted safely to stay well below API caps)
     lines.push(
       "",
       "#### 👶 15B. NATAL PANCHANGA AT BIRTH (HISTORICAL BIRTH RECORD):",
@@ -2920,136 +3152,136 @@ export function buildAstroDossier(
       "- **Birth Karana:** " + natalEphemeris.panchanga.karana.name,
       "",
       "#### ☸️ 16. K.N. RAO KARMA, REBIRTH & PURVA PUNYA DOSSIER:",
-      karmaSummary,
+      compactSummaryLines(karmaSummary, 14, 1800),
       "",
       "#### ⚡ 17. K.N. RAO DOUBLE TRANSIT (DTP) & PAC-DARES REAL-TIME TIMING:",
-      dtpSummary,
+      compactSummaryLines(dtpSummary, 14, 1800),
       "",
       "#### 💍 18. K.N. RAO TIMING OF MARRIAGE (3-TIER PREDICTIVE FILTER):",
-      marriageSummary,
+      compactSummaryLines(marriageSummary, 14, 1800),
       "",
       "#### 🌟 19. K.N. RAO ADVANCED PREDICTIVE TECHNIQUES (SATURN-VENUS & SPHUTAS):",
-      techniquesSummary,
+      compactSummaryLines(techniquesSummary, 14, 1800),
       "",
       "#### 🎓 20. K.N. RAO & NAVAL SINGH PLANETS & EDUCATION DOSSIER:",
-      educationSummary,
+      compactSummaryLines(educationSummary, 14, 1800),
       "",
       "#### ⏳ 21. CLASSICAL MULTI-DASHA & YOGINI DASHA DOSSIER:",
-      multiDashaSummary,
+      compactSummaryLines(multiDashaSummary, 14, 1800),
       "",
       "#### 📜 22. PRIMORDIAL PARASHARI BPHS CORE DOSSIER:",
-      bphsSummary,
+      compactSummaryLines(bphsSummary, 12, 1500),
       "",
       "#### 👑 23. ACHARYA VARAHAMIHIRA BRIHAT JATAKA DOSSIER:",
-      bjSummary,
+      compactSummaryLines(bjSummary, 12, 1500),
       "",
       "#### 🐢 24. ACHARYA VARAHAMIHIRA BRIHAT SAMHITA DOSSIER (KURMA CHAKRA & GEMS):",
-      bsSummary,
+      compactSummaryLines(bsSummary, 35, 3500),
       "",
       "#### 📜 25. DEVA KERALAM (CHANDRA KALA NADI) 150 NADI AMSHAS DOSSIER:",
-      dkSummary,
+      compactSummaryLines(dkSummary, 12, 1500),
       "",
       "#### 🦜 26. DOCTRINES OF SUKA NADI (MAHARSHI SHUKACHARYA) DOSSIER:",
-      sukaSummary,
+      compactSummaryLines(sukaSummary, 12, 1500),
       "",
       "#### 📜 27. MAHARSHI JAIMINI UPADESHA SUTRAS (COMPLETE 4 ADHYAYAS) DOSSIER:",
-      jsSummary,
+      compactSummaryLines(jsSummary, 12, 1500),
       "",
       "#### ☀️ 28. GAYATRI JYOTISH (SAVITA SOLAR RESONANCE & 24 AKSHARAS) DOSSIER:",
-      gayatriSummary,
+      compactSummaryLines(gayatriSummary, 12, 1500),
       "",
       "#### 🏛️ 29. ACHARYA GANESH KAVI JATAKA ALANKARA (1613 CE) DOSSIER:",
-      alankaraSummary,
+      compactSummaryLines(alankaraSummary, 12, 1500),
       "",
       "#### 📖 30. DR. B.V. RAMAN JATAK NIRNAY (HOW TO JUDGE A HOROSCOPE 1 & 2) DOSSIER:",
-      nirnaySummary,
+      compactSummaryLines(nirnaySummary, 12, 1500),
       "",
       "#### 🌺 31. VAIDYANATHA DIKSHITA JATAKA PARIJATA (VOLS 1-3, 18 ADHYAYAS) DOSSIER:",
-      parijataSummary,
+      compactSummaryLines(parijataSummary, 12, 1500),
       "",
       "#### 📜 32. MAHARAJA KALYANA VARMA SARAVALI (45 ADHYAYAS) DOSSIER:",
-      saravaliSummary,
+      compactSummaryLines(saravaliSummary, 12, 1500),
       "",
       "#### 📖 33. ACHARYA MANTRESWARA PHALADEEPIKA (28 ADHYAYAS) DOSSIER:",
-      phaladeepikaSummary,
+      compactSummaryLines(phaladeepikaSummary, 12, 1500),
       "",
       "#### 🔮 34. PRASNA MARGA (32 ADHYAYAS) & PRASNA ARUDHA PHALA DOSSIER:",
-      prasnaMargaSummary,
+      compactSummaryLines(prasnaMargaSummary, 12, 1500),
       "",
       "#### 🌧️ 35. ACHARYA SADANANDA SAMHITA SKANDHA (MUNDANE & ASTROMETEOROLOGY) DOSSIER:",
-      samhitaSummary,
+      compactSummaryLines(samhitaSummary, 12, 1500),
       "",
       "#### 📜 36. ACHARYA RAMADAYALU SANKETANIDHI (9 SANKETAS) DOSSIER:",
-      sanketanidhiSummary,
+      compactSummaryLines(sanketanidhiSummary, 12, 1500),
       "",
       "#### 💎 37. ACHARYA VENKATESHA SHARMA SARVARTHA CHINTAMANI (13 ADHYAYAS) DOSSIER:",
-      chintamaniSummary,
+      compactSummaryLines(chintamaniSummary, 12, 1500),
       "",
       "#### 🌺 38. STRI JATAKA (FEMALE HOROSCOPY & TRIMSAMSHA) DOSSIER:",
-      striJatakaSummary,
+      compactSummaryLines(striJatakaSummary, 12, 1500),
       "",
       "#### ⭐ 39. MAHARSHI SATYACHARYA SATYA JATAKA (DHRUVA NADI) DOSSIER:",
-      satyaJatakaSummary,
+      compactSummaryLines(satyaJatakaSummary, 12, 1500),
       "",
       "#### 🌿 40. SUGAM JYOTISH (PRACTICAL PREDICTIVE MANUAL & EVERYDAY REMEDIES) DOSSIER:",
-      sugamJyotishSummary,
+      compactSummaryLines(sugamJyotishSummary, 12, 1500),
       "",
       "#### 📜 41. MAHAKAVI KALIDASA UTTARA KALAMRITA (VRY, SHUKRA-SHANI PARADOX & KARAKATVA) DOSSIER:",
-      uttaraKalamritaSummary,
+      compactSummaryLines(uttaraKalamritaSummary, 12, 1500),
       "",
       "#### 🎯 42. VEDIC ASTROLOGY AND PREDICTIONS (MULTI-TIER EVENT FORECASTING & MILESTONES) DOSSIER:",
-      vedicPredictionsSummary,
+      compactSummaryLines(vedicPredictionsSummary, 12, 1500),
       "",
       "#### 🌙 43. JATAKA CHANDRIKA (LAGHU PARASHARI - PROF. B. SURYANARAIN RAO) DOSSIER:",
-      jatakaChandrikaSummary,
+      compactSummaryLines(jatakaChandrikaSummary, 12, 1500),
       "",
       "#### 🔮 44. CHAPPANNA PRASNA SASTRA (56 QUESTIONS HORARY ORACLE - PROF. B. SURYANARAIN RAO) DOSSIER:",
-      chappannaPrasnaSummary,
+      compactSummaryLines(chappannaPrasnaSummary, 12, 1500),
       "",
       "#### 📜 45. MAHARSHI BHRIGU SAMHITA (KARMIC DEBTS, PAST LIFE SINS & PARIHARAS) DOSSIER:",
-      bhriguSamhitaSummary,
+      compactSummaryLines(bhriguSamhitaSummary, 12, 1500),
       "",
       "#### 📖 46. BHAVARTHA RATNAKARA (SRI RAMANUJACHARYA / DR. B.V. RAMAN) DOSSIER:",
-      bhavarthaRatnakaraSummary,
+      compactSummaryLines(bhavarthaRatnakaraSummary, 12, 1500),
       "",
       "#### 🌿 47. JAIMINI MASTER SUITE (VARNADA LAGNA, SHOOLA DASHA, BRAHMA/RUDRA & ARUDHA EXCEPTIONS) DOSSIER:",
-      jaiminiRangacharyaSummary,
+      compactSummaryLines(jaiminiRangacharyaSummary, 12, 1500),
       "",
       "#### 🌐 48. CRUX OF VEDIC ASTROLOGY (PT. SANJAY RATH) & PARASHARI CONDITIONAL DASHAS DOSSIER:",
-      cruxOfAstrologySummary,
+      compactSummaryLines(cruxOfAstrologySummary, 12, 1500),
       "",
       "#### 📐 49. KALAMSA & CUSPAL INTERLINKS THEORY (KCIL — S.P. KHULLAR) DOSSIER:",
-      cuspalInterlinksSummary,
+      compactSummaryLines(cuspalInterlinksSummary, 12, 1500),
       "",
       "#### 🌿 51. MEENA NADI (JEEVA & SAREERA STELLAR THEORY) DOSSIER:",
-      meenaNadiSummary,
+      compactSummaryLines(meenaNadiSummary, 12, 1500),
       "",
       "#### 📜 52. MAHADEVA'S JATAKA TATTVAM (5 SUTRA VIVEKAS & 12 BHAVAS) DOSSIER:",
-      jatakaTattvamSummary,
+      compactSummaryLines(jatakaTattvamSummary, 12, 1500),
       "",
       "#### 🪷 53. D-12 PADMA CHAKRA (DWADASAMSA ANCESTRAL NADI & 12 ADITYAS) DOSSIER:",
-      padmaChakraSummary,
+      compactSummaryLines(padmaChakraSummary, 12, 1500),
       "",
       "#### 💎 54. D-60 SHASHTIAMSHA (60 DEITIES & SANCHITA KARMA) & BCP AGE WHEEL DOSSIER:",
-      shashtiamshaBcpSummary,
+      compactSummaryLines(shashtiamshaBcpSummary, 12, 1500),
       "",
       "#### 🧘 55. MAHARSHI PATANJALI YOGA SUTRAS & CHAKRA SADHANA DOSSIER:",
-      patanjaliYogaSummary,
+      compactSummaryLines(patanjaliYogaSummary, 12, 1500),
       "",
       "#### 🏰 56. CLASSICAL KOTA CHAKRA & DASHA-LORD TRANSIT DEFENSE DOSSIER:",
-      kotaChakraSummary,
+      compactSummaryLines(kotaChakraSummary, 12, 1500),
       "",
       "#### 🌟 57. DR. B.V. RAMAN 300 IMPORTANT COMBINATIONS & LAL KITAB TEVA DOSSIER:",
-      raman300Summary,
+      compactSummaryLines(raman300Summary, 12, 1500),
       "",
       "#### 🏛️ 58. EMPIRICAL BENCHMARK HOROSCOPES & ARCHETYPAL RESONANCE DOSSIER:",
-      benchmarkSummary,
+      compactSummaryLines(benchmarkSummary, 12, 1500),
       "",
       "#### 🔮 59. SRI NEELAKANTA PRASNA TANTRA 16 TAJIK YOGAS & 12 SAHAMS DOSSIER:",
-      prasnaTantraSummary,
+      compactSummaryLines(prasnaTantraSummary, 12, 1500),
       "",
       "#### 📐 60. C.S. PATEL ASHTAKAVARGA SHODHANA & 8 KAKSHYAS DOSSIER:",
-      patelAshtakavargaSummary,
+      compactSummaryLines(patelAshtakavargaSummary, 12, 1500),
       "",
       "#### 💼 61. JOB VS BUSINESS, CAREER ORIENTATION & D-10 DASAMSA PHALA DOSSIER (15 CLASSICAL RULES):",
       careerDossierSummary,
@@ -3072,13 +3304,13 @@ export function buildAstroDossier(
       "#### 🔤 67. VEDIC NAME DECODING, SVARA JYOTISH & CALLING NAME PHONETICS DOSSIER:",
       nameSummary,
       "",
-      "#### 🌟 68. DR. SAMIR TRIPATHI VEDIC MASTER SUITE (INDU LAGNA, AGE TRIGGERS & BAADHAK DYNAMICS):",
+      "#### 🌟 68. CLASSICAL VEDIC MASTER SUITE (INDU LAGNA, AGE TRIGGERS & BAADHAK DYNAMICS):",
       samirTripathiSummary,
       "",
       "#### 🌸 69. RASHI TULYA NAVAMSHA (RTN) & CROSS-VARGA PROJECTION DOSSIER:",
       rtnSummary,
       "",
-      "#### 🌸 70. DR. SAMIR TRIPATHI CLASSICAL DAILY VEDIC PANCHANGA & ASTRO GUIDANCE DOSSIER:",
+      "#### 🌸 70. CLASSICAL DAILY VEDIC PANCHANGA & ASTRO GUIDANCE DOSSIER:",
       samirPanchangSummary,
       "",
       "#### 🌟 71. 27 NAKSHATRA ACTIVATION YEARS & COSMIC AWAKENING DOSSIER:",
@@ -3105,59 +3337,59 @@ export function buildAstroDossier(
       "#### 👶 78. PROGENY, CHILDREN & SAPTAMSHA (D-7) SANTANA NIRNAYA DOSSIER:",
       progenyMasterSummary,
       "",
-      "#### 🪷 79. LUNAR ASTRO NAME VIBRATIONAL ENERGY & PARASHARA PLANETARY MATURATION AGES (DEEPANSHU GIRI) DOSSIER:",
+      "#### 🪷 79. ASTRO-PHONETIC NAME VIBRATIONAL ENERGY & PARASHARA PLANETARY MATURATION AGES DOSSIER:",
       lunarAstroNameSummary,
       "",
       "#### ⚡ 80. PAKA LAGNA (OPERATING SELF), ANNUAL HOUSE PROGRESSION (VARSHA CHAKRA), NUCLEAR BOMB NODAL SQUARES & 9TH HOUSE BHAGYODAYA DOSSIER:",
-      annualActivationSummary,
+      compactSummaryLines(annualActivationSummary, 14, 1800),
       "",
-      "#### 🪐 81. MEDHAJ ASTRO PLANETARY TRANSITS (GOCHARA), SOMATIC SADE SATI, CONTACT OVERLAYS & GENERATIONAL TELEMETRY DOSSIER:",
-      medhajGocharaSummary,
+      "#### 🪐 81. CLASSICAL PLANETARY TRANSITS (GOCHARA), SOMATIC SADE SATI, CONTACT OVERLAYS & GENERATIONAL TELEMETRY DOSSIER:",
+      compactSummaryLines(medhajGocharaSummary, 14, 1800),
       "",
-      "#### ⚡ 82. MEDHAJ ASTRO PLANETARY ACTIVATIONS, 8/12 MANGLIK YOGA & 5 GEOMETRIC SAMBANDHAS DOSSIER:",
-      medhajActivationSummary,
+      "#### ⚡ 82. PLANETARY ACTIVATIONS, 8/12 MANGLIK YOGA & 5 GEOMETRIC SAMBANDHAS DOSSIER:",
+      compactSummaryLines(medhajActivationSummary, 14, 1800),
       "",
-      "#### 🕉️ 83. MEDHAJ ASTRO ARUDHA LAGNA, CONNECTING JYOTIRLINGA, TIDE THEORY & GRAND RAJ YOGAS DOSSIER (SESSIONS 75–79):",
-      medhajArudhaSummary,
+      "#### 🕉️ 83. ARUDHA LAGNA, CONNECTING JYOTIRLINGA, TIDE THEORY & GRAND RAJ YOGAS DOSSIER:",
+      compactSummaryLines(medhajArudhaSummary, 14, 1800),
       "",
-      "#### 🛡️ 84. MEDHAJ ASTRO BAADHAK THEORY, MULTI-LAGNA AUDIT & RAHU-KETU NODAL DYNAMICS DOSSIER (SESSIONS 82, 84 & 85):",
-      medhajBaadhakSummary,
+      "#### 🛡️ 84. BAADHAK THEORY, MULTI-LAGNA AUDIT & RAHU-KETU NODAL DYNAMICS DOSSIER:",
+      compactSummaryLines(medhajBaadhakSummary, 14, 1800),
       "",
-      "#### 💰 85. MEDHAJ ASTRO INDU LAGNA WEALTH & PROSPERITY MASTERCLASS DOSSIER (SESSIONS 86 & 87):",
-      medhajInduLagnaSummary,
+      "#### 💰 85. INDU LAGNA WEALTH & PROSPERITY MASTERCLASS DOSSIER:",
+      compactSummaryLines(medhajInduLagnaSummary, 14, 1800),
       "",
-      "#### 💀 86. MEDHAJ ASTRO MKS, PAST LIFE ROOTS & SATURN COSMIC LAW DOSSIER (SESSIONS 71, 72 & 74):",
-      medhajMksPastLifeSummary,
+      "#### 💀 86. MARANA KARAKA STHANA (MKS), PAST LIFE ROOTS & SATURN COSMIC LAW DOSSIER:",
+      compactSummaryLines(medhajMksPastLifeSummary, 14, 1800),
       "",
-      "#### 🌪️ 87. MEDHAJ ASTRO RAHU-KETU TRANSIT, ROHINI BHEDANA & REMEDIES DOSSIER (SESSIONS 83, 88 & 89):",
-      medhajRahuKetuTransitSummary,
+      "#### 🌪️ 87. RAHU-KETU TRANSIT, ROHINI BHEDANA & REMEDIES DOSSIER:",
+      compactSummaryLines(medhajRahuKetuTransitSummary, 14, 1800),
       "",
-      "#### 🔥 88. AGNI TRANSITS IN FIRE SIGNS, DIVINE LINEAGE TRIAD & DUAL-SIGN DEGREE BIFURCATION DOSSIER (SESSIONS 90, 91 & 92):",
-      agniTransitLineageSummary,
+      "#### 🔥 88. AGNI TRANSITS IN FIRE SIGNS, DIVINE LINEAGE TRIAD & DUAL-SIGN DEGREE BIFURCATION DOSSIER:",
+      compactSummaryLines(agniTransitLineageSummary, 14, 1800),
       "",
-      "#### 🎯 89. BHAGYA BINDU (PARS FORTUNA) & SECRET CODE OF PLANETS (SESSIONS 97 & 99):",
-      bhagyaBinduSecretCodeSummary,
+      "#### 🎯 89. BHAGYA BINDU (PARS FORTUNA) & SECRET CODE OF PLANETS DOSSIER:",
+      compactSummaryLines(bhagyaBinduSecretCodeSummary, 14, 1800),
       "",
-      "#### 🌿 90. ASTROLOGICAL REMEDIES AS A WAY OF LIFE & THE 40-DAY RULE (SESSION 41):",
-      lifestyleRemediesWayOfLifeSummary,
+      "#### 🌿 90. ASTROLOGICAL REMEDIES AS A WAY OF LIFE & THE 40-DAY RULE:",
+      compactSummaryLines(lifestyleRemediesWayOfLifeSummary, 14, 1800),
       "",
-      "#### 🌌 91. NATAL PANCHANGA DEEP BLUEPRINT, DAGDHA RASHIS, YOGI/AVAYOGI & VISHNU ARMOR (SESSIONS 46, 47, 48, 49, 96, 98):",
-      natalPanchangaDeepSummary,
+      "#### 🌌 91. NATAL PANCHANGA DEEP BLUEPRINT, DAGDHA RASHIS, YOGI/AVAYOGI & VISHNU ARMOR:",
+      compactSummaryLines(natalPanchangaDeepSummary, 14, 1800),
       "",
-      "#### 🐢 92. MAKARA RASHI (CAPRICORN), KURMA AVATARA, SATURN'S 5-FOLD REACH & KALI YUGA REDEMPTION (SESSIONS 36, 37, 38):",
-      makaraKurmaSaturnSummary,
+      "#### 🐢 92. MAKARA RASHI (CAPRICORN), KURMA AVATARA, SATURN'S 5-FOLD REACH & KALI YUGA REDEMPTION:",
+      compactSummaryLines(makaraKurmaSaturnSummary, 14, 1800),
       "",
-      "#### 🏺 93. KUMBHA RASHI (AQUARIUS), BHRIGU BINDU, RAHU TRIAD & BHAIRAVA SHIELD (SESSIONS 39, 40):",
-      kumbhaAquariusRahuSummary,
+      "#### 🏺 93. KUMBHA RASHI (AQUARIUS), BHRIGU BINDU, RAHU TRIAD & BHAIRAVA SHIELD:",
+      compactSummaryLines(kumbhaAquariusRahuSummary, 14, 1800),
       "",
-      "#### 🐟 94. MEENA RASHI (PISCES), KALAPURUSHA SCRIPT OVERLAY, ELEMENTAL IMMUNITY & SPECIAL DRISHTI MATRIX (SESSIONS 42–45):",
-      meenaKalapurushaDrishtiSummary,
+      "#### 🐟 94. MEENA RASHI (PISCES), KALAPURUSHA SCRIPT OVERLAY, ELEMENTAL IMMUNITY & SPECIAL DRISHTI MATRIX:",
+      compactSummaryLines(meenaKalapurushaDrishtiSummary, 14, 1800),
       "",
-      "#### ⚖️ 95. PLANETARY DIGNITIES, CONSCIOUS AWARENESS VS. BLIND SPOT & TRANSIT GEOMETRIC AXES DOSSIER (SESSIONS 80 & 81):",
-      uchhaNeechaAwarenessSummary,
+      "#### ⚖️ 95. PLANETARY DIGNITIES, CONSCIOUS AWARENESS VS. BLIND SPOT & TRANSIT GEOMETRIC AXES DOSSIER:",
+      compactSummaryLines(uchhaNeechaAwarenessSummary, 14, 1800),
       "",
-      "#### 🧘 96. THREE RISHIS MODALITY, SACRED LINEAGE DEITIES & SIGN LORD BLIND SPOTS DOSSIER (SESSIONS 93, 94 & 95):",
-      rishiDrekkanaSummary,
+      "#### 🧘 96. THREE RISHIS MODALITY, SACRED LINEAGE DEITIES & SIGN LORD BLIND SPOTS DOSSIER:",
+      compactSummaryLines(rishiDrekkanaSummary, 14, 1800),
       "",
       "#### ☸️ 97. BHARATIYA VIDYA BHAVAN (R.C. DADWAL) PREDICTIVE ASHTAKAVARGA, BAV DASHA/TRANSIT/MUHURTA & LAGNA RESILIENCE DOSSIER:",
       bvbAshtakavargaPredictiveSummary,
@@ -3173,13 +3405,19 @@ export function buildAstroDossier(
     );
   }
 
-  if (matchmakingSummary && (intent === "all" || intent === "marriage")) {
+  if (matchmakingSummary && (isAll || normalizedIntent === "marriage")) {
     lines.push("");
     lines.push("#### 💍 50. KUNDLI MILAN & 36-GUNA COMPATIBILITY DOSSIER (ACTIVE PARTNERSHIP):");
     lines.push(matchmakingSummary);
   }
 
-  const result = lines.filter(Boolean).join("\n");
+  const result = lines
+    .filter(Boolean)
+    .join("\n")
+    .replace(/\bDeepanshu\s+Giri\b/gi, "Classical Tradition")
+    .replace(/\bDeepanshu\b/gi, "Classical")
+    .replace(/\bNavneet\s+Chitkara\b/gi, "Classical BTR Canon")
+    .replace(/\bLunar\s+Astro\b/gi, "Astro-Phonetics");
   if (dossierCache.size >= DOSSIER_CACHE_MAX_SIZE) {
     const firstKey = dossierCache.keys().next().value;
     if (firstKey) dossierCache.delete(firstKey);

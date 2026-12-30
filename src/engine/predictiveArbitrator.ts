@@ -2,6 +2,11 @@ import { EphemerisResult, CelestialBodyPosition } from "./types";
 import { calculateD1D9RootFruitProjections } from "./rootFruitProjection";
 import { calculateAshtakavarga } from "./ashtakavarga";
 import { findDashaTriggerWindowsForPlanets, DashaTargetTriggerWindows } from "./dasha";
+import { calculateShadbala, ShadbalaPlanetId } from "./shadbala";
+import { evaluateRamanYogas } from "./ramanYogas";
+import { calculateShodashavargaChart, VargaId } from "./shodashavarga";
+import { calculateGochar } from "./gochar";
+import { calculateBhavaChalitChart } from "./bhavaChalit";
 
 export type PredictiveVerdictCategory =
   | "DESTINED_FRUITFUL"
@@ -117,11 +122,15 @@ export function arbitratePredictiveQuery(
     sookshmadashaLord?: string;
     pranadashaLord?: string;
     dehadashaLord?: string;
-  }
+  },
+  gender: "male" | "female" = "male"
 ): PredictiveArbitrationResult {
-  // 1. Determine Target House and Karaka by Domain (10 Classical Life Domains)
+  // 1. Determine Target House, Domain Varga, and Gender-Calibrated Karaka
   let targetHouse = 10; // default career
   let naturalKaraka = "Sun";
+  let secondaryHouses: number[] = [];
+  let domainVarga: VargaId = "D10";
+  let specificSubDomain: "progeny" | "education" | "wealth" | "trading" | "health" | "marriage" | "career" | "property" | "other" = "career";
 
   const d = domain.toLowerCase();
   if (
@@ -130,12 +139,18 @@ export function arbitratePredictiveQuery(
     )
   ) {
     targetHouse = 7;
-    naturalKaraka = "Venus";
+    naturalKaraka = gender === "female" ? "Jupiter" : "Venus";
+    secondaryHouses = gender === "female" ? [8, 2] : [2, 11];
+    domainVarga = "D9";
+    specificSubDomain = "marriage";
   } else if (
     /\b(child|children|progeny|pregnan\w*|baby|santana|son|daughter|ivf|conceiv\w*|d-?7)\b/.test(d)
   ) {
     targetHouse = 5;
     naturalKaraka = "Jupiter";
+    secondaryHouses = [9, 11];
+    domainVarga = "D7";
+    specificSubDomain = "progeny";
   } else if (
     /\b(educat\w*|exam\w*|study\w*|studies|college|degree|university|scholarship|school\w*|academ\w*|d-?24)\b/.test(
       d
@@ -143,6 +158,9 @@ export function arbitratePredictiveQuery(
   ) {
     targetHouse = 5;
     naturalKaraka = "Mercury";
+    secondaryHouses = [4, 9];
+    domainVarga = "D24";
+    specificSubDomain = "education";
   } else if (
     /\b(plot\w*|land\w*|propert\w*|real\s+estate|flat|apartment|villa|vastu|home\s+(?:buy\w*|loan|purchase)|buy\w*\s+(?:a\s+)?(?:house|home)|own\s+(?:a\s+)?(?:house|home)|vehicle\w*|car|cars|bike|automobile|conveyance|4th\s+house|fourth\s+house|d-?4|d-?16)\b/.test(
       d
@@ -150,13 +168,19 @@ export function arbitratePredictiveQuery(
   ) {
     targetHouse = 4;
     naturalKaraka = "Mars";
+    secondaryHouses = [11];
+    domainVarga = "D4";
+    specificSubDomain = "property";
   } else if (
     /\b(career\w*|job\w*|promot\w*|profession\w*|business\w*|work\w*|office|interview\w*|employ\w*|startup|boss|10th\s+house|tenth\s+house|d-?10)\b/.test(
       d
     )
   ) {
     targetHouse = 10;
-    naturalKaraka = "Sun";
+    naturalKaraka = /\b(business|startup|trade)\b/.test(d) ? "Mercury" : "Sun";
+    secondaryHouses = /\b(business|startup|trade)\b/.test(d) ? [7, 11] : [6, 11];
+    domainVarga = "D10";
+    specificSubDomain = "career";
   } else if (
     /\b(foreign|abroad|visa|settle\w*|relocat\w*|immigra\w*|overseas|citizenship|12th\s+house|twelfth\s+house)\b/.test(
       d
@@ -164,18 +188,28 @@ export function arbitratePredictiveQuery(
   ) {
     targetHouse = 12;
     naturalKaraka = "Rahu";
+    secondaryHouses = [9, 4];
+    domainVarga = "D4";
+    specificSubDomain = "other";
   } else if (
     /\b(wealth\w*|money|financ\w*|income|rich|crore\w*|million\w*|profit\w*|invest\w*|trading|stock\w*|salary|bank|2nd\s+house|11th\s+house|d-?2)\b/.test(
       d
     )
   ) {
-    targetHouse = 2;
-    naturalKaraka = "Jupiter";
+    const isTrading = /\b(trading|stock\w*|speculat\w*|invest\w*)\b/.test(d);
+    targetHouse = isTrading ? 5 : 2;
+    naturalKaraka = isTrading ? "Mercury" : "Jupiter";
+    secondaryHouses = isTrading ? [8, 11] : [11, 9];
+    domainVarga = "D2";
+    specificSubDomain = isTrading ? "trading" : "wealth";
   } else if (
     /\b(litigat\w*|court|debt\w*|loan\w*|enem\w*|dispute\w*|legal|lawsuit)\b/.test(d)
   ) {
     targetHouse = 6;
     naturalKaraka = "Mars";
+    secondaryHouses = [11];
+    domainVarga = "D30";
+    specificSubDomain = "other";
   } else if (
     /\b(health\w*|diet|disease\w*|illness|medical|surgery|vitality|longevity|hospital|pain|6th\s+house|8th\s+house|d-?30)\b/.test(
       d
@@ -183,6 +217,9 @@ export function arbitratePredictiveQuery(
   ) {
     targetHouse = 6;
     naturalKaraka = "Sun";
+    secondaryHouses = [1, 8];
+    domainVarga = "D30";
+    specificSubDomain = "health";
   } else if (
     /\b(spirit\w*|moksha|dharma|deity|mantra\w*|meditat\w*|luck|fortune|guru|pilgrim\w*|9th\s+house|d-?20)\b/.test(
       d
@@ -190,12 +227,18 @@ export function arbitratePredictiveQuery(
   ) {
     targetHouse = 9;
     naturalKaraka = "Jupiter";
+    secondaryHouses = [12, 5];
+    domainVarga = "D20";
+    specificSubDomain = "other";
   } else {
     targetHouse = 10;
     naturalKaraka = "Sun";
+    secondaryHouses = [1, 9];
+    domainVarga = "D10";
+    specificSubDomain = "career";
   }
 
-  // 2. Gate 1: D1 Foundational Seed (Max 25 points)
+  // 2. Gate 1: D1 Foundational Seed (Max 25 points) + Shadbala + Functional Roles + Bhava Chalit
   const d1LagnaSignIdx = natalEphemeris.ascendant.rashi.index;
   const targetSignIdx = (d1LagnaSignIdx + (targetHouse - 1)) % 12;
   const targetLordName = SIGN_LORDS[targetSignIdx] || "Sun";
@@ -206,19 +249,63 @@ export function arbitratePredictiveQuery(
   const karakaPlanet = natalEphemeris.planets[naturalKaraka];
 
   let gate1Score = 15; // baseline moderate
-  let gate1Rationale = `Target House ${targetHouse} ruled by ${targetLordName}; Karaka is ${naturalKaraka}.`;
+  let gate1Rationale = `Target House ${targetHouse} ruled by ${targetLordName}; Karaka is ${naturalKaraka}${
+    specificSubDomain === "marriage"
+      ? gender === "female"
+        ? " (Stri Jataka husband indicator)"
+        : " (wife indicator)"
+      : ""
+  }.`;
 
   const lordDignity = getPlanetDignity(targetLord);
   if (lordDignity === "EXALTED") {
-    gate1Score += 8;
-    gate1Rationale += ` Lord ${targetLordName} is exalted (+8).`;
+    gate1Score += 7;
+    gate1Rationale += ` Lord ${targetLordName} is exalted (+7).`;
   } else if (lordDignity === "DEBILITATED") {
-    gate1Score -= 8;
-    gate1Rationale += ` Lord ${targetLordName} is debilitated (-8).`;
+    gate1Score -= 7;
+    gate1Rationale += ` Lord ${targetLordName} is debilitated (-7).`;
   } else if (lordDignity === "OWN") {
-    gate1Score += 5;
-    gate1Rationale += ` Lord ${targetLordName} is in own sign (+5).`;
+    gate1Score += 4;
+    gate1Rationale += ` Lord ${targetLordName} is in own sign (+4).`;
   }
+
+  // Shadbala calibration on Target Lord
+  try {
+    const shadbala = calculateShadbala(natalEphemeris);
+    const lordBala = shadbala.planets[targetLordName as ShadbalaPlanetId];
+    if (lordBala) {
+      if (lordBala.strengthRatio >= 1.15) {
+        gate1Score += 2;
+        gate1Rationale += ` Shadbala Balavan (${lordBala.percentageEfficiency}%).`;
+      } else if (lordBala.strengthRatio < 0.85) {
+        gate1Score -= 2;
+        gate1Rationale += ` Shadbala Sub-Quota (${lordBala.percentageEfficiency}%).`;
+      }
+    }
+  } catch (_) {}
+
+  // Functional role calibration (Yogakaraka / Benefic / Badhakesh / Maraka)
+  try {
+    const ramanRoles = evaluateRamanYogas(natalEphemeris).functionalRoles;
+    const roleDesc = ramanRoles[targetLordName] || "";
+    if (/Yogakaraka|Functional Benefic/i.test(roleDesc)) {
+      gate1Score += 2;
+      gate1Rationale += ` ${targetLordName} acts as ${/Yogakaraka/i.test(roleDesc) ? "Yogakaraka" : "Functional Benefic"}.`;
+    } else if (/Badhakesh|Functional Malefic/i.test(roleDesc) && lordDignity === "NEUTRAL") {
+      gate1Score -= 2;
+      gate1Rationale += ` Caution: ${targetLordName} carries functional/Badhaka friction.`;
+    }
+  } catch (_) {}
+
+  // Sripati Bhava Chalit shift awareness
+  try {
+    const chalitMethod = natalEphemeris.houses?.system === "Equal" ? "equal_chalit" : "sripati";
+    const chalit = calculateBhavaChalitChart(natalEphemeris, chalitMethod, false, false);
+    const targetChalitEnt = chalit.entities.find((e) => e.id === targetLordName);
+    if (targetChalitEnt && targetChalitEnt.shifted !== "same") {
+      gate1Rationale += ` Sripati Bhava Chalit shift: ${targetLordName} moves D1 H${targetChalitEnt.d1House}→H${targetChalitEnt.chalitHouse}.`;
+    }
+  } catch (_) {}
 
   if (targetLord) {
     const tSign = targetLord.rashi.index;
@@ -230,17 +317,22 @@ export function arbitratePredictiveQuery(
     }
   }
 
-  if (targetHouse !== 8 && natalEphemeris.planets[eighthLordName]?.house === targetHouse) {
+  const eighthLordWholeSignHouse = natalEphemeris.planets[eighthLordName]
+    ? ((natalEphemeris.planets[eighthLordName].rashi.index - d1LagnaSignIdx + 12) % 12) + 1
+    : undefined;
+  if (targetHouse !== 8 && eighthLordWholeSignHouse === targetHouse) {
     gate1Score -= 3;
     gate1Rationale += ` 8th Lord ${eighthLordName} occupies House ${targetHouse} (-3; non-linear break/restructuring factor).`;
   }
 
   if (getPlanetDignity(karakaPlanet) === "EXALTED") {
     gate1Score += 2;
+  } else if (getPlanetDignity(karakaPlanet) === "DEBILITATED") {
+    gate1Score -= 2;
   }
   gate1Score = Math.max(0, Math.min(25, gate1Score));
 
-  // 3. Gate 2: D9 Navamsha Manifestation Fruit (Max 25 points)
+  // 3. Gate 2: D9 Navamsha & Domain-Specific Varga Manifestation Fruit (Max 25 points)
   const rf = calculateD1D9RootFruitProjections(natalEphemeris);
   let gate2Score = 15;
   let gate2Rationale = "";
@@ -258,24 +350,46 @@ export function arbitratePredictiveQuery(
     }
   } else if (targetHouse === 10) {
     if (rf.careerFruition.d9HouseOfTenthSign === 4) {
-      gate2Score = 22;
+      gate2Score = 21;
       gate2Rationale = `D1 10th sign falls in D9 4th house (Domestic sanctuary and autonomous architecture).`;
     } else if ([1, 7, 10].includes(rf.careerFruition.d9HouseOfTenthSign)) {
-      gate2Score = 25;
+      gate2Score = 23;
       gate2Rationale = `D1 10th sign projects into D9 Kendra ${rf.careerFruition.d9HouseOfTenthSign}th house (High executive authority).`;
     } else {
-      gate2Score = 17;
+      gate2Score = 16;
       gate2Rationale = `D1 10th sign projects into D9 House ${rf.careerFruition.d9HouseOfTenthSign}.`;
     }
   } else {
     const proj = rf.projections[targetHouse - 1];
     if ([1, 4, 7, 10, 5, 9].includes(proj.d9House)) {
-      gate2Score = 22;
+      gate2Score = 21;
       gate2Rationale = `D1 House ${targetHouse} projects into D9 House ${proj.d9House} (Benefic manifestation).`;
     } else {
       gate2Score = 12;
       gate2Rationale = `D1 House ${targetHouse} projects into D9 House ${proj.d9House}.`;
     }
+  }
+
+  // Domain-specific Varga refinement (D10 Career, D7 Progeny, D24 Education, D4 Property)
+  if (["D10", "D7", "D24", "D4"].includes(domainVarga)) {
+    try {
+      const vChart = calculateShodashavargaChart(natalEphemeris, domainVarga, false, false);
+      const vLordEntity = vChart.entities.find((e) => e.id === targetLordName);
+      if (vLordEntity) {
+        const isDignified =
+          vLordEntity.dignity === "Exalted" ||
+          vLordEntity.dignity === "Moolatrikona" ||
+          vLordEntity.dignity === "Own Sign" ||
+          vLordEntity.isVargottama;
+        const isDusthana = [6, 8, 12].includes(vLordEntity.house);
+        if (isDignified && !isDusthana) {
+          gate2Score += 2;
+        } else if (vLordEntity.dignity === "Debilitated" || isDusthana) {
+          gate2Score -= 2;
+        }
+        gate2Rationale += ` ${domainVarga} confirm: ${targetLordName} in ${domainVarga} H${vLordEntity.house} (${vLordEntity.vargaRashi.englishName}${vLordEntity.dignity ? `, ${vLordEntity.dignity}` : ""}).`;
+      }
+    } catch (_) {}
   }
   gate2Score = Math.max(0, Math.min(25, gate2Score));
 
@@ -347,7 +461,8 @@ export function arbitratePredictiveQuery(
   }
   gate3Score = Math.max(0, Math.min(20, gate3Score));
 
-  // 5. Gate 4: Double Transit Sanction of Jupiter & Saturn (Max 15 points)
+  // 5. Gate 4: Double Transit Sanction of Jupiter & Saturn + Gochara Vedha + BAV (Max 15 points)
+  const sav = calculateAshtakavarga(natalEphemeris);
   let gate4Score = 9;
   let gate4Rationale = "Transits provide standard ambient pacing.";
 
@@ -380,27 +495,68 @@ export function arbitratePredictiveQuery(
       gate4Score = 6;
       gate4Rationale = `Transits of Saturn and Jupiter are currently operating in non-aspecting houses.`;
     }
+
+    // Check Gochara Vedha obstruction & transit BAV quality for Jupiter & Saturn
+    try {
+      const gochar = calculateGochar(natalEphemeris, transitEphemeris);
+      const vedhaNotes: string[] = [];
+      for (const pId of ["Jupiter", "Saturn"]) {
+        const gInfo = gochar.transits.find((t) => t.id === pId);
+        if (!gInfo) continue;
+        if (gInfo.isObstructed || gInfo.netEfficacy === "Obstructed (Vedha)") {
+          gate4Score -= 2;
+          vedhaNotes.push(
+            `⚠️ ${pId} H${gInfo.transitHouseFromMoon} from Moon [VEDHA LOCKED] by ${gInfo.obstructingPlanets.join(", ") || "opposing graha"}`
+          );
+        } else if (gInfo.isVipareetaVedha) {
+          vedhaNotes.push(`🛡️ ${pId} [Vipareeta Shielded]`);
+        }
+        const bavAtSign = sav.bav[pId as "Jupiter" | "Saturn"]?.rashiBindus?.[gInfo.transitRashi];
+        if (typeof bavAtSign === "number") {
+          if (bavAtSign === 0) {
+            gate4Score -= 1;
+            vedhaNotes.push(`${pId} traverses 0-bindu BAV sign`);
+          } else if (bavAtSign >= 5) {
+            gate4Score += 1;
+          }
+        }
+      }
+      if (vedhaNotes.length > 0) {
+        gate4Rationale += ` (${vedhaNotes.join("; ")}).`;
+      }
+    } catch (_) {}
   }
   gate4Score = Math.max(0, Math.min(15, gate4Score));
 
-  // 6. Gate 5: Samudaya Ashtakavarga Dynamic Potency (Max 10 points)
-  const sav = calculateAshtakavarga(natalEphemeris);
+  // 6. Gate 5: Samudaya Ashtakavarga Dynamic Potency + Secondary House Cross-Check (Max 10 points)
   const targetSavBindus = sav.sarvaHouseBindus[targetHouse - 1] ?? 28;
+  const secondarySavAvg =
+    secondaryHouses.length > 0
+      ? Math.round(
+          secondaryHouses.reduce((acc, h) => acc + (sav.sarvaHouseBindus[h - 1] ?? 28), 0) /
+            secondaryHouses.length
+        )
+      : targetSavBindus;
+  const blendedSav = Math.round(targetSavBindus * 0.7 + secondarySavAvg * 0.3);
+  const savDetailStr =
+    secondaryHouses.length > 0
+      ? `SAV H${targetHouse}: ${targetSavBindus} pts; linked H${secondaryHouses.join("/H")} avg ${secondarySavAvg} -> composite ${blendedSav}`
+      : `SAV H${targetHouse}: ${targetSavBindus} bindus`;
   let gate5Score = 7;
-  let gate5Rationale = `SAV House ${targetHouse} has ${targetSavBindus} bindus.`;
+  let gate5Rationale = savDetailStr + ".";
 
-  if (targetSavBindus >= 32) {
+  if (blendedSav >= 32) {
     gate5Score = 10;
-    gate5Rationale = `High Ashtakavarga strength (${targetSavBindus} bindus): effortless manifestation.`;
-  } else if (targetSavBindus >= 28) {
+    gate5Rationale = `High Ashtakavarga strength (${savDetailStr}): effortless manifestation.`;
+  } else if (blendedSav >= 28) {
     gate5Score = 8;
-    gate5Rationale = `Solid Ashtakavarga capacity (${targetSavBindus} bindus).`;
-  } else if (targetSavBindus >= 25) {
+    gate5Rationale = `Solid Ashtakavarga capacity (${savDetailStr}).`;
+  } else if (blendedSav >= 25) {
     gate5Score = 5;
-    gate5Rationale = `Moderate Ashtakavarga capacity (${targetSavBindus} bindus).`;
+    gate5Rationale = `Moderate Ashtakavarga capacity (${savDetailStr}).`;
   } else {
     gate5Score = 2;
-    gate5Rationale = `Low Ashtakavarga score (${targetSavBindus} bindus): uphill resistance and delays.`;
+    gate5Rationale = `Low Ashtakavarga score (${savDetailStr}): uphill resistance and delays.`;
   }
   if (targetHouse === 4 && sav.lagnaPlotPurchase) {
     gate5Rationale += ` Lagna BAV (49 Bindus) favors ${sav.lagnaPlotPurchase.bestDirection} (${sav.lagnaPlotPurchase.sanskritName}, ${sav.lagnaPlotPurchase.bestBindus} bindus) for plot/home purchase.`;

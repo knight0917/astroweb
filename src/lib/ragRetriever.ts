@@ -9,11 +9,14 @@ import { searchNeonSimilarRules, searchInMemorySimilarRules, VectorSearchResult 
 export function sanitizeZeroNames(text: string): string {
   return text
     .replace(/\bDeepanshu\s+Giri\b/gi, "Vedic Traditional Master")
+    .replace(/\bDeepanshu\b/gi, "Vedic Master")
     .replace(/\bNavneet\s+Chitkara\b/gi, "Vedic BTR Master")
     .replace(/\bK\.?\s*N\.?\s*Rao\b/gi, "Senior Traditional Master")
     .replace(/\bB\.?\s*V\.?\s*Raman\b/gi, "Classical Modern Master")
     .replace(/\bC\.?\s*S\.?\s*Patel\b/gi, "Ashtakavarga Master")
-    .replace(/\bDr\.?\s*Samir\s+Tripathi\b/gi, "Panchanga Research Master");
+    .replace(/\bDr\.?\s*Samir\s+Tripathi\b/gi, "Panchanga Research Master")
+    .replace(/\bMedhaj\s+Astro\b/gi, "Classical Astro Suite")
+    .replace(/\bLunar\s+Astro\b/gi, "Astro-Phonetics Suite");
 }
 
 export type AstroQueryDomain =
@@ -24,6 +27,12 @@ export type AstroQueryDomain =
   | "spirituality"
   | "btr"
   | "name_energy"
+  | "progeny"
+  | "vastu"
+  | "ashtakavarga"
+  | "dasha"
+  | "muhurta"
+  | "education"
   | "general";
 
 export interface AstrologicalEntityContext {
@@ -91,6 +100,54 @@ export function detectAstroQueryDomain(query: string): {
     };
   }
 
+  if (/\b(progen\w*|child\w*|kid\w*|son|daughter|bab(y|ies)|pregnan\w*|conceiv\w*|fertilit\w*|santana|saptamsha|d7|beeja|kshetra)\b/i.test(q)) {
+    return {
+      domain: "progeny",
+      targetHouses: [5, 9, 11, 2],
+      targetPlanets: ["Jupiter", "Moon", "Sun", "Venus", "Mars"],
+    };
+  }
+
+  if (/\b(vastu|vaastu|plot|land purchase|main door|ishanya|agneya|nairutya|brahmasthana|kitchen|bedroom|sleeping direction)\b/i.test(q)) {
+    return {
+      domain: "vastu",
+      targetHouses: [4, 2, 11],
+      targetPlanets: ["Mars", "Jupiter", "Venus"],
+    };
+  }
+
+  if (/\b(ashtakavarga|ashtakvarga|bindu\w*|\bsav\b|\bbav\b|kakshya|prastara|shodhya pinda)\b/i.test(q)) {
+    return {
+      domain: "ashtakavarga",
+      targetHouses: [1, 8, 10, 11],
+      targetPlanets: ["Saturn", "Jupiter", "Moon", "Sun"],
+    };
+  }
+
+  if (/\b(panchang\w*|tithi|muhurta|rahu kalam|abhijit|hora|choghadiya|tarabala|chandrabala|prasna|horary)\b/i.test(q)) {
+    return {
+      domain: "muhurta",
+      targetHouses: [1, 10, 11],
+      targetPlanets: ["Moon", "Jupiter", "Mercury", "Sun"],
+    };
+  }
+
+  if (/\b(education|degree|exam|college|university|schooling|d24|siddhamsa|vidhya|study abroad)\b/i.test(q)) {
+    return {
+      domain: "education",
+      targetHouses: [4, 5, 9, 2],
+      targetPlanets: ["Mercury", "Jupiter", "Moon"],
+    };
+  }
+
+  if (/\b(dasha|mahadasha|antardasha|pratyantardasha|sookshma|prana|deha|yogini dasha|chara dasha|sade sati|dhaiya|gochar|transit\w*)\b/i.test(q)) {
+    return {
+      domain: "dasha",
+      targetHouses: [1, 5, 9, 10, 7],
+      targetPlanets: ["Saturn", "Jupiter", "Rahu", "Ketu", "Moon"],
+    };
+  }
+
   if (/\b(name\w*|pronoun\w*|vibrat\w*|phonetic\w*|calling name|spelling\w*|svara)\b/i.test(q)) {
     return {
       domain: "name_energy",
@@ -108,7 +165,7 @@ export function detectAstroQueryDomain(query: string): {
 
 /**
  * Astrological HyDE (Hypothetical Chart-Query Entity Expansion)
- * Expands user query with exact active horoscope placements (Lagna, relevant houses, dasha, and vargas)
+ * Expands user query with exact active horoscope placements (Lagna, all relevant houses 1-12, dasha, KL, and BC shifts)
  * to anchor vector search into the native's specific planetary combinations.
  */
 export function expandQueryWithChartEntities(
@@ -117,7 +174,7 @@ export function expandQueryWithChartEntities(
 ): AstrologicalEntityContext {
   const { domain, targetHouses, targetPlanets } = detectAstroQueryDomain(query);
 
-  let chartHighlights: string[] = [];
+  const chartHighlights: string[] = [];
 
   if (typeof chartDossierOrContext === "string" && chartDossierOrContext.length > 0) {
     const text = chartDossierOrContext;
@@ -133,21 +190,30 @@ export function expandQueryWithChartEntities(
     // 2. Extract Active Vimshottari Dasha
     const dashaMatch =
       text.match(/\**Active\s*Vimshottari\s*Dasha\**\s*:\**\s*([A-Za-z0-9\s/–-]+)/i) ||
+      text.match(/\**Active\s*Mahadasha[^:\n]*\**\s*:\**\s*([^\n[]+)/i) ||
       text.match(/\**Current\s*(?:Running\s*)?Dasha\**\s*:\**\s*([A-Za-z0-9\s/–-]+)/i);
     if (dashaMatch) {
-      chartHighlights.push(`Active Dasha: ${dashaMatch[1].trim()}`);
+      chartHighlights.push(`Active Dasha: ${dashaMatch[1].replace(/\*/g, "").trim()}`);
     }
 
-    // 3. Extract Target House Sign & Lord
-    if (domain === "marriage") {
-      const h7Match = text.match(/\**House\s*7\s*\(([^)]+)\)\**\s*:\**\s*(?:Occupants:\s*)?([^|;\n]+)/i);
-      if (h7Match) chartHighlights.push(`7th House: ${h7Match[1]} (Occupants: ${h7Match[2].replace(/\*/g, "").trim()})`);
-    } else if (domain === "career") {
-      const h10Match = text.match(/\**House\s*10\s*\(([^)]+)\)\**\s*:\**\s*(?:Occupants:\s*)?([^|;\n]+)/i);
-      if (h10Match) chartHighlights.push(`10th House: ${h10Match[1]} (Occupants: ${h10Match[2].replace(/\*/g, "").trim()})`);
-    } else if (domain === "health") {
-      const h6Match = text.match(/\**House\s*6\s*\(([^)]+)\)\**\s*:\**\s*(?:Occupants:\s*)?([^|;\n]+)/i);
-      if (h6Match) chartHighlights.push(`6th House: ${h6Match[1]} (Occupants: ${h6Match[2].replace(/\*/g, "").trim()})`);
+    // 3. Extract ALL target houses (1..12) matched for this query domain
+    for (const hNum of targetHouses.slice(0, 4)) {
+      const hRegex = new RegExp(`\\**House\\s*${hNum}\\s*\\([^)]+\\)\\**\\s*:\\**\\s*(?:Occupants:\\s*)?([^\\n]+)`, "i");
+      const hMatch = text.match(hRegex);
+      if (hMatch) {
+        const cleanVal = hMatch[1].replace(/\*/g, "").replace(/\s+/g, " ").trim().slice(0, 120);
+        chartHighlights.push(`House ${hNum}: ${cleanVal}`);
+      }
+    }
+
+    // 4. Extract Karakamsha (KL) and Bhava Chalit Shifts if present
+    const klMatch = text.match(/\**Karakamsha\s*\(KL[^)]*\)\**\s*:\**\s*([^\n]+)/i);
+    if (klMatch) {
+      chartHighlights.push(`KL: ${klMatch[1].replace(/\*/g, "").trim().slice(0, 90)}`);
+    }
+    const bcMatch = text.match(/\**Shifted\s*Planets[^:\n]*\**\s*:\**\s*([^\n]+)/i);
+    if (bcMatch && !/^None/i.test(bcMatch[1].trim())) {
+      chartHighlights.push(`Chalit Shifts: ${bcMatch[1].replace(/\*/g, "").trim().slice(0, 120)}`);
     }
   }
 
@@ -214,13 +280,14 @@ export async function retrieveGroundedAstroKnowledge(
     }
   }
 
-  // 3. Fallback to in-memory corpus with house/planet condition boosting
+  // 3. Fallback to in-memory corpus with hybrid lexical + condition boosting
   if (results.length === 0) {
     results = searchInMemorySimilarRules(queryEmbedding, ASTRO_KNOWLEDGE_CORPUS, {
       limit,
       topic: searchTopic,
       houses: targetHouses,
       planets: targetPlanets,
+      queryText: query,
     });
   }
 

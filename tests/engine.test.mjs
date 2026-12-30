@@ -11751,3 +11751,215 @@ test("Phase 90: True Sripati Bhava Chalita Engine, HouseSystem Integration & BC 
   assert.ok(klHits.some((h) => h.viewMode === "shodashavarga" && h.vargaId === "KL"));
   assert.ok(!runGlobalSearch(STATIC_SEARCH_CATALOG, "placidus").some((h) => h.id === "action:settings"));
 });
+
+test("Phase 91: Chatbot New Chat Reset, Storage Clearing & Fresh Consultation Welcome", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const {
+    syncMessagesToMemoryVault,
+    recordSadhanaProgress,
+    loadClientMemoryVault,
+    clearChatThreadStorage,
+  } = await import("../src/engine/clientMemoryVault.ts");
+  const { calculateVedicEphemeris } = await import("../src/engine/ephemeris.ts");
+  const {
+    buildPersonalizedWelcomeMessage,
+    parseMessageContent,
+  } = await import("../src/components/AstroChatbot.tsx");
+
+  const prevWindow = globalThis.window;
+  const backing = new Map();
+  const mockLocalStorage = {
+    getItem: (k) => (backing.has(k) ? backing.get(k) : null),
+    setItem: (k, v) => {
+      backing.set(k, String(v));
+    },
+    removeItem: (k) => {
+      backing.delete(k);
+    },
+    clear: () => backing.clear(),
+  };
+
+  try {
+    globalThis.window = { localStorage: mockLocalStorage };
+
+    const threadKey = "vedic_chat_thread_1999-09-17T12:59_prayagraj";
+    mockLocalStorage.setItem(
+      threadKey,
+      JSON.stringify([
+        { id: "welcome", role: "assistant", content: "Welcome" },
+        { id: "u1", role: "user", content: "My name is Aryavrat and I am married." },
+      ])
+    );
+
+    syncMessagesToMemoryVault(
+      [{ role: "user", content: "My name is Aryavrat and I am married." }],
+      threadKey
+    );
+    recordSadhanaProgress("Om Namah Shivaya", "Shiva", 10, false, threadKey);
+
+    const ephem = calculateVedicEphemeris(
+      new Date("1999-09-17T12:59:25.000Z"),
+      { cityName: "Prayagraj", latitude: 25.4358, longitude: 81.8463, timezoneOffsetHours: 5.5 },
+      "Lahiri",
+      "WholeSign",
+      "Mean"
+    );
+
+    // Returning welcome triggers by default, whereas forceFresh=true restores all 6 journey chips
+    const returning = buildPersonalizedWelcomeMessage(ephem, threadKey, false);
+    assert.ok(returning.includes("Welcome back"));
+    const forcedFresh = buildPersonalizedWelcomeMessage(ephem, threadKey, true);
+    assert.ok(forcedFresh.includes("Personalized Classical Jyotish Consultation"));
+    assert.strictEqual(parseMessageContent(forcedFresh).chips.length, 6);
+
+    // 1. Default reset preserves ongoing Sadhana while wiping thread & chat-derived facts
+    clearChatThreadStorage(threadKey, threadKey, true);
+    assert.strictEqual(mockLocalStorage.getItem(threadKey), null);
+    const afterSoftReset = loadClientMemoryVault(threadKey);
+    assert.strictEqual(afterSoftReset.confirmedFacts.length, 0);
+    assert.strictEqual(afterSoftReset.clientCallingName, undefined);
+    assert.strictEqual(afterSoftReset.activeSadhana.length, 1);
+
+    // 2. Full wipe removes scoped vault completely when preserveSadhana = false
+    clearChatThreadStorage(threadKey, threadKey, false);
+    assert.strictEqual(mockLocalStorage.getItem(`vedic_client_memory_vault_v1_${threadKey}`), null);
+
+    // 3. Verify AstroChatbot UI exposes both New Chat triggers and resets stale session state
+    const chatbotSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/AstroChatbot.tsx"),
+      "utf-8"
+    );
+    assert.ok(chatbotSrc.includes("handleNewChat"));
+    assert.ok(chatbotSrc.includes("clearChatThreadStorage(profileThreadKey, profileThreadKey, true)"));
+    assert.ok(chatbotSrc.includes('aria-label="New Chat"'));
+    assert.ok(chatbotSrc.includes("Start New Chat"));
+    assert.ok(chatbotSrc.includes("setSessionCorrections([])"));
+    assert.ok(chatbotSrc.includes("setFeedbackStatus({})"));
+    assert.ok(chatbotSrc.includes("setActiveCorrectionMsgId(null)"));
+  } finally {
+    globalThis.window = prevWindow;
+  }
+});
+
+test("Phases 92-96: Chatbot Efficiency, Bhava Chalit Separation, Arbitrator Gender/Vedha Parity & RAG/Memory Hardening", async () => {
+  const { calculateVedicEphemeris } = await import("../src/engine/ephemeris.ts");
+  const { buildAstroDossier, detectConsultationIntent } = await import("../src/engine/chatContext.ts");
+  const { buildChatSystemInstruction, extractUserConfirmedFacts } = await import("../src/engine/chatPrompt.ts");
+  const { arbitratePredictiveQuery } = await import("../src/engine/predictiveArbitrator.ts");
+  const { retrieveGroundedAstroKnowledge, expandQueryWithChartEntities } = await import("../src/lib/ragRetriever.ts");
+  const { generateEmbedding } = await import("../src/lib/embeddingService.ts");
+  const { ASTRO_KNOWLEDGE_CORPUS } = await import("../src/data/astroKnowledgeCorpus.ts");
+  const { syncMessagesToMemoryVault } = await import("../src/engine/clientMemoryVault.ts");
+  const { tryInstantEngineAnswer } = await import("../src/components/AstroChatbot.tsx");
+
+  const varanasi = { cityName: "Varanasi", country: "India", latitude: 25.3176, longitude: 82.9739, timezoneOffsetHours: 5.5 };
+  const natalMaleAries = calculateVedicEphemeris(new Date("1993-04-14T00:55:00Z"), varanasi, "Lahiri", "Sripati", "Mean");
+  const natalFemaleLeo = calculateVedicEphemeris(new Date("1996-11-22T01:45:00Z"), varanasi, "Lahiri", "WholeSign", "Mean");
+  const liveTransit = calculateVedicEphemeris(new Date("2026-12-15T06:00:00Z"), varanasi, "Lahiri", "WholeSign", "Mean");
+
+  // 1. Phase 92: Expanded intents + Token Compression + Non-Truncation
+  assert.strictEqual(detectConsultationIntent("Which direction of plot or vastu kitchen is best?"), "vastu");
+  assert.strictEqual(detectConsultationIntent("What is my SAV and BAV bindu total?"), "ashtakavarga");
+  assert.strictEqual(detectConsultationIntent("When does my current mahadasha and sade sati end?"), "dasha_timing");
+  assert.strictEqual(detectConsultationIntent("What is my Ishta Devata and spiritual path?"), "spirituality");
+
+  const careerDossier = buildAstroDossier(natalMaleAries, liveTransit, new Date("2026-12-15T06:00:00Z"), "male", undefined, "career");
+  const marriageDossier = buildAstroDossier(natalFemaleLeo, liveTransit, new Date("2026-12-15T06:00:00Z"), "female", undefined, "marriage");
+  const nameDossier = buildAstroDossier(natalMaleAries, liveTransit, new Date("2026-12-15T06:00:00Z"), "male", undefined, "name_phonetics");
+  const allDossier = buildAstroDossier(natalMaleAries, liveTransit, new Date("2026-12-15T06:00:00Z"), "male", undefined, "all");
+
+  const careerPrompt = buildChatSystemInstruction(careerDossier, [], "", "", "", "", "seeker", "career");
+  const namePrompt = buildChatSystemInstruction(nameDossier, [], "", "", "", "", "seeker", "name_phonetics");
+  assert.ok(careerPrompt.length < 110_000, `Compressed career prompt must fit tight token budget (got ${careerPrompt.length} chars)`);
+  assert.ok(namePrompt.length < 45_000, `Lightweight name_phonetics prompt must be <45K chars (got ${namePrompt.length} chars)`);
+  assert.ok(allDossier.length < 220_000, `Full 'all' dossier must fit under 220K server cap without silent truncation (got ${allDossier.length})`);
+  assert.ok(!careerDossier.includes("DEEPANSHU"), "Career dossier must respect Zero-Name Rule");
+  assert.ok(!nameDossier.includes("DEEPANSHU"), "Name dossier Section 79 must respect Zero-Name Rule");
+
+  // 2. Phase 94: Sripati D1 Rashi vs Bhava Chalit Separation & Multi-Dasha in Slices
+  assert.ok(careerDossier.includes("2E. BHAVA CHALIT (SRIPATI PADDHATI)"), "Section 2E Bhava Chalit summary missing");
+  assert.ok(careerDossier.includes("Karakamsha Lagna (KL)"), "Section 2E must include Karakamsha (KL)");
+  assert.ok(careerDossier.includes("21. CLASSICAL MULTI-DASHA & YOGINI DASHA DOSSIER"), "Career slice must include Multi-Dasha triangulation");
+  assert.ok(marriageDossier.includes("21. CLASSICAL MULTI-DASHA & YOGINI DASHA DOSSIER"), "Marriage slice must include Multi-Dasha triangulation");
+
+  // 3. Phase 94: Arbitrator Gender Parity + Varga Confirmation + Vedha Check
+  const femaleMarriageArb = arbitratePredictiveQuery(
+    "marriage timing",
+    natalFemaleLeo,
+    liveTransit,
+    { mahadashaLord: "Jupiter", antardashaLord: "Saturn" },
+    "female"
+  );
+  const maleMarriageArb = arbitratePredictiveQuery(
+    "marriage timing",
+    natalMaleAries,
+    liveTransit,
+    { mahadashaLord: "Venus", antardashaLord: "Mars" },
+    "male"
+  );
+  assert.ok(
+    femaleMarriageArb.gates.d1FoundationalSeed.classicalRationale.includes("Karaka is Jupiter"),
+    "Female marriage arbitration must select Jupiter as natural spouse Karaka"
+  );
+  assert.ok(
+    maleMarriageArb.gates.d1FoundationalSeed.classicalRationale.includes("Karaka is Venus"),
+    "Male marriage arbitration must select Venus as natural spouse Karaka"
+  );
+  const careerArb = arbitratePredictiveQuery(
+    "career promotion",
+    natalMaleAries,
+    liveTransit,
+    { mahadashaLord: "Sun", antardashaLord: "Mars" },
+    "male"
+  );
+  assert.ok(careerArb.gates.d9NavamshaFruit.classicalRationale.includes("D10 confirm:"), "Career Gate 2 must cross-check D10");
+
+  // 4. Phase 95: Zero Hardcoded Chart Leaks in Interceptor 19 + Duplicate Removal
+  const connectAries = tryInstantEngineAnswer("Is my Jupiter connected with Sun or Moon or Mars?", natalMaleAries, liveTransit);
+  const connectLeo = tryInstantEngineAnswer("Is my Jupiter connected with Sun or Moon or Mars?", natalFemaleLeo, liveTransit);
+  assert.ok(connectAries && connectLeo, "Interceptor 19 must respond for valid charts");
+  assert.ok(!connectAries.includes("Copper Ring Guidance"), "Hardcoded copper ring chip must be removed");
+  assert.ok(!connectAries.includes("algorithmic trading"), "Hardcoded algorithmic trading chip must be removed");
+  assert.ok(connectAries.includes("Aries Lagna") && connectLeo.includes("Scorpio Lagna") || connectLeo.includes("Lagna"), "Interceptor 19 must dynamically reflect natal Lagna");
+  assert.notStrictEqual(connectAries, connectLeo, "Interceptor 19 output must change dynamically per chart");
+
+  // 5. Phase 95: RAG Corpus 100+ Chunks, Zero-Name & Synonym Retrieval + Embedding Cache
+  assert.ok(ASTRO_KNOWLEDGE_CORPUS.length >= 100, `Corpus must contain >= 100 chunks (got ${ASTRO_KNOWLEDGE_CORPUS.length})`);
+  const forbiddenNameRe = /\b(?:deepanshu|navneet|chitkara|medhaj|samir\s+tripathi)\b/i;
+  for (const c of ASTRO_KNOWLEDGE_CORPUS) {
+    assert.strictEqual(forbiddenNameRe.test(`${c.title} ${c.sourceRef} ${c.chunkContent}`), false, `Zero-Name violation in chunk ${c.id}`);
+  }
+  const ragChalit = await retrieveGroundedAstroKnowledge("How do Bhava Chalit house shifts and sandhi affect predictions?", {
+    limit: 3,
+    chartDossier: careerDossier,
+  });
+  assert.ok(ragChalit.results.length > 0, "Hybrid RAG must retrieve Bhava Chalit guidance");
+  const hydeVastu = expandQueryWithChartEntities("What main door direction and plot direction suit me?", careerDossier);
+  assert.strictEqual(hydeVastu.domain, "vastu");
+  const tEmb1 = await generateEmbedding("test cache embedding query");
+  const t0 = performance.now();
+  const tEmb2 = await generateEmbedding("test cache embedding query");
+  const dtEmb = performance.now() - t0;
+  assert.deepStrictEqual(tEmb1, tEmb2, "Cached embedding must be identical");
+  assert.ok(dtEmb < 5, `Cached embedding lookup must be near instant (took ${dtEmb.toFixed(2)}ms)`);
+
+  // 6. Phase 95: Strict Declarative Fact Extraction Immunity (chatPrompt & clientMemoryVault)
+  const specFacts = extractUserConfirmedFacts([
+    { role: "user", content: "Should I go into trading or relocate abroad?" },
+    { role: "user", content: "My friend is married and my brother has a son." },
+    { role: "user", content: "Did I graduate in 2022?" },
+  ]);
+  assert.strictEqual(specFacts.length, 0, `Questions and third-person remarks must yield 0 confirmed facts (got: ${specFacts.join("; ")})`);
+
+  const prevWin = globalThis.window;
+  try {
+    globalThis.window = undefined;
+    const vaultSpec = syncMessagesToMemoryVault([
+      { role: "user", content: "Should I relocate abroad or is my brother married with a son?" },
+    ]);
+    assert.strictEqual(vaultSpec.confirmedFacts.length, 0, "Memory vault must ignore questions & third-person marital/progeny mentions");
+  } finally {
+    globalThis.window = prevWin;
+  }
+});

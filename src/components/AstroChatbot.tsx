@@ -5,6 +5,7 @@ import { useAstroStore } from "../store/useAstroStore";
 import { buildAstroDossier, detectConsultationIntent } from "../engine/chatContext";
 import { buildChatSystemInstruction, extractUserConfirmedFacts } from "../engine/chatPrompt";
 import { calculateVedicEphemeris } from "../engine/ephemeris";
+import { calculateShodashavargaChart } from "../engine/shodashavarga";
 import { calculateVimshottariDasha, formatChatbotSixLevelSchedule } from "../engine/dasha";
 import { calculateJaiminiKarakas, analyzeKarakamsha } from "../engine/jaimini";
 import { calculateGochar } from "../engine/gochar";
@@ -59,6 +60,7 @@ import {
   syncMessagesToMemoryVault,
   recordSadhanaProgress,
   buildReturningClientWelcome,
+  clearChatThreadStorage,
 } from "../engine/clientMemoryVault";
 
 interface Message {
@@ -227,12 +229,15 @@ export function parseMessageContent(content: string): ParsedMessageData {
 
 export function buildPersonalizedWelcomeMessage(
   natalEphem?: EphemerisResult,
-  scopeKey?: string
+  scopeKey?: string,
+  forceFresh: boolean = false
 ): string {
-  // Check if returning client has verified realities in memory vault
-  const vault = loadClientMemoryVault(scopeKey);
-  if (vault.consultationCount > 0 || vault.confirmedFacts.length > 0 || vault.activeSadhana.length > 0) {
-    return buildReturningClientWelcome(vault);
+  // Check if returning client has verified realities in memory vault (unless starting a fresh new chat)
+  if (!forceFresh) {
+    const vault = loadClientMemoryVault(scopeKey);
+    if (vault.consultationCount > 0 || vault.confirmedFacts.length > 0 || vault.activeSadhana.length > 0) {
+      return buildReturningClientWelcome(vault);
+    }
   }
 
   if (!natalEphem) {
@@ -716,10 +721,11 @@ export function tryInstantEngineAnswer(
   natalEphem?: EphemerisResult | null,
   transitEphem?: EphemerisResult | null,
   evaluationDate: Date = new Date(),
-  birthDate: Date = new Date("1999-09-17"),
+  birthDateInput?: Date,
   gender: "male" | "female" = "male"
 ): string | null {
   if (!natalEphem || !transitEphem) return null;
+  const birthDate = birthDateInput || (natalEphem.utcDate ? new Date(natalEphem.utcDate) : new Date());
   const q = query.toLowerCase().trim();
 
   // Interceptor 36: Guided Master Consultation Journeys (Synthesizing Multi-Engine Classical Wisdom)
@@ -1783,62 +1789,6 @@ ${nameProfile.predictedChartPlacements.map((p) => `  - 🌟 ${p}`).join("\n")}
 \`\`\``;
   }
 
-  // 16. Lunar Astro Name Vibrational Energy & Age 36 Maturation (Classical Astro-Phonetics)
-  if (
-    /\b(name energy|energy of name|name vibration|astro-phonetics|lunar astro name|aniket|priyanka|sonal|alok|sachin|what does my name mean)\b/i.test(q) ||
-    (/\b(age 36|saturn at 36|retrograde saturn at 36|planetary age|maturation age)\b/i.test(q))
-  ) {
-    const birthDateObj = new Date(natalEphem.utcDate);
-    const ageReport = calculatePlanetaryMaturationTimeline(natalEphem, birthDateObj, evaluationDate);
-
-    // Extract query name if user asked about a specific name, e.g. "tell me about name Priyanka"
-    let targetName = "Seeker";
-    const nameMatch = q.match(/\b(?:name|called|named|energy of)\s+([a-zA-Z]{3,20})\b/i);
-    if (nameMatch && nameMatch[1] && !["energy", "vibration", "about", "mean", "saturn", "retrograde"].includes(nameMatch[1].toLowerCase())) {
-      targetName = nameMatch[1];
-    }
-
-    const nameProfile = analyzeNameVibrationalEnergy(targetName);
-    const nameCongruence = evaluateChartNameCongruence(targetName, natalEphem);
-
-    const saturnWarning = ageReport.isRetrogradeSaturnActive
-      ? `\n> ⚠️ **CRITICAL RETROGRADE SATURN AGE 36 INVERSION:** You have natal Retrograde Saturn active in the Age 36–42 window. Per classical retrograde maturation principles, this forces an unavoidable karmic course correction, dismantling conventional structures and resetting your life direction.\n`
-      : "";
-
-    return `### 🪷 **Acoustic Name Vibrational Energy & Planetary Maturation Analysis**
-
-#### 🔤 **1. Acoustic Astro-Phonetics for "${targetName}":**
-- **Dominant Planetary Frequency:** **${nameProfile.primaryPlanets.join(" + ")}** • Secondary: **${nameProfile.secondaryPlanets.join(" + ")}**
-- **Acoustic Archetype:** **${nameProfile.archetypeName}**
-- **Ancestral Protection Armor:** ${nameProfile.ancestralShieldStatus ? "🛡️ **Active (Lineage Grace Shielded)**" : "Standard Individual Karma"}
-- **Psychological Blueprint:** ${nameProfile.psychologicalBlueprint}
-- **Relationship Dynamics:** ${nameProfile.relationshipTendency}
-- **Career & Calling Vector:** ${nameProfile.careerAndServiceVector}
-- **Predicted Birth Chart Placements:**
-${nameProfile.predictedChartPlacements.map((p) => `  - 🌟 ${p}`).join("\n")}
-
-#### 🏛️ **2. Chart-to-Name Congruence Index:**
-- **Congruence Score:** **${nameCongruence.congruenceScore}% [${nameCongruence.harmonyStatus}]**
-- **Lagna Resonance:** ${nameCongruence.resonanceWithLagnaLord}
-- **Moon Resonance:** ${nameCongruence.resonanceWithMoon}
-- **Summary:** ${nameCongruence.overallAudit}
-
-#### ⏳ **3. Parashara Planetary Maturation Timeline (Current Age: ${ageReport.currentAge} Yrs):**
-- **Active Maturation Milestone:** **${ageReport.activeMilestone.planet} (Age ${ageReport.activeMilestone.startAge}–${ageReport.activeMilestone.endAge})** • *${ageReport.activeMilestone.classicalSignification}*
-- **Manifestation Theme:** ${ageReport.activeMilestone.isRetrograde ? ageReport.activeMilestone.retrogradeInversionManifestation : ageReport.activeMilestone.standardManifestation}${saturnWarning}
-- **Upcoming Milestone:** **${ageReport.upcomingMilestone.planet} (Age ${ageReport.upcomingMilestone.startAge}–${ageReport.upcomingMilestone.endAge})**
-
-#### 🌿 **4. Vak Siddhi & Botanical Living Remedy:**
-- **Vak Siddhi Protocol:** ${ageReport.vakSiddhiIntuitionSummary}
-- **Living Botanical Parihara:** ${ageReport.activeMilestone.shastricRemedy}
-
-*⚡ Instant Classical Computation (0ms)*
-
-\`\`\`chips
-[{"id":"chip-1","label":"🌿 Kadali Vriksha Remedy","prompt":"How do I plant and nurture a Banana tree for Jupiter and 5th house blessings?"},{"id":"chip-2","label":"🪐 Saturn Age 36 Inversion","prompt":"Explain how retrograde Saturn causes life upheaval and career resets at age 36"},{"id":"chip-3","label":"🔤 Test Another Name","prompt":"What is the vibrational energy and predicted chart placement for the name Aniket?"}]
-\`\`\``;
-  }
-
   // 17. Paka Lagna (Operating Self), Annual House Progression (Varsha Chakra), Nuclear Bomb Nodal Squares & 9th House Bhagyodaya
   if (
     /\b(paka lagna|operating self|operating demeanor|core identity vs operating|annual house|annual activation|varsha chakra|nuclear bomb|bhagyodaya|fortune rise|fortune awaken|luck awaken|trikona resonance|kroora vs shubha|what house is active|which house is active)\b/i.test(q)
@@ -1951,7 +1901,7 @@ ${sunAct.caseStudyLoanHealthWarning ? `\n> ⚠️ **Lecture Case Study Warning:*
 \`\`\``;
   }
 
-  // 19. Planetary Connectivity, Aspects & Sambandha (e.g., "is my jupiter connect with sun or moon or mars")
+  // 19. Dynamic Planetary Connectivity, Parashari + Jaimini Rashi Drishti & D-9 Link Audit
   if (
     /\bjupiter\b/i.test(q) &&
     /\b(sun|moon|mars)\b/i.test(q) &&
@@ -1963,33 +1913,77 @@ ${sunAct.caseStudyLoanHealthWarning ? `\n> ⚠️ **Lecture Case Study Warning:*
     const mars = natalEphem.planets.Mars;
     if (!jup || !sun || !moon || !mars) return null;
 
-    const moonDiff = ((moon.house - jup.house + 12) % 12) + 1;
-    const sunDiff = ((sun.house - jup.house + 12) % 12) + 1;
-    const marsDiff = ((mars.house - jup.house + 12) % 12) + 1;
+    const d9Chart = calculateShodashavargaChart(natalEphem, "D9", false, false);
+    const hasJaiminiAspect = (fromSign: number, toSign: number): boolean => {
+      const m1 = fromSign % 3; // 0=Movable, 1=Fixed, 2=Dual
+      if (m1 === 0) return toSign % 3 === 1 && toSign !== (fromSign + 1) % 12;
+      if (m1 === 1) return toSign % 3 === 0 && toSign !== (fromSign + 11) % 12;
+      return toSign % 3 === 2 && toSign !== fromSign;
+    };
 
-    return `[PROBABILITY: 88% Favorable • 12% Friction]
+    const describeBond = (targetName: string, target: typeof jup) => {
+      const countFromJup = ((target.rashi.index - jup.rashi.index + 12) % 12) + 1;
+      const countFromTarget = ((jup.rashi.index - target.rashi.index + 12) % 12) + 1;
+      const parashariJupTouches = [1, 5, 7, 9].includes(countFromJup);
+      const targetAspectsJup =
+        targetName === "Mars" ? [4, 7, 8].includes(countFromTarget) : countFromTarget === 7;
+      const jaiminiMutual = hasJaiminiAspect(jup.rashi.index, target.rashi.index);
+      const mutualKendra = [1, 4, 7, 10].includes(countFromJup);
+      const mutualTrikona = [1, 5, 9].includes(countFromJup);
+      const d9Target = d9Chart.entities.find((e) => e.id === targetName);
+      const d9Jup = d9Chart.entities.find((e) => e.id === "Jupiter");
 
-Yes, in your chart, **Jupiter is actively and powerfully connected with all three: Sun, Moon, and Mars**, each through distinct classical mechanisms:
+      const mechanisms: string[] = [];
+      if (countFromJup === 1) mechanisms.push("Mutual Conjunction (Yuti) in the same sign");
+      if (parashariJupTouches && countFromJup !== 1) mechanisms.push(`Parashari Jupiter ${countFromJup}th Aspect`);
+      if (targetAspectsJup) mechanisms.push(`${targetName} casts ${countFromTarget}th Parashari Aspect back onto Jupiter`);
+      if (jaiminiMutual) mechanisms.push(`Mutual Jaimini Rashi Drishti (${jup.rashi.englishName} ↔ ${target.rashi.englishName})`);
+      if (mutualKendra && countFromJup !== 1) mechanisms.push(`Mutual Kendra axis (${countFromJup}th / ${countFromTarget}th)`);
+      else if (mutualTrikona && countFromJup !== 1) mechanisms.push(`Mutual Trikona axis (${countFromJup}th / ${countFromTarget}th)`);
+      if (countFromJup === 3 || countFromJup === 11) mechanisms.push(`3–11 Upachaya / Vasumathi axis`);
+      if (natalEphem.ascendant.nakshatra.lord === targetName) mechanisms.push(`Lagna Nakshatra ruled by ${targetName}`);
+      if (d9Target) {
+        const d9RuleNote =
+          d9Target.vargaRashi.lord === "Jupiter"
+            ? `D-9 ${targetName} in ${d9Target.vargaRashi.englishName} (Jupiter-ruled)`
+            : d9Jup && d9Target.vargaSignIndex === d9Jup.vargaSignIndex
+            ? `D-9 Conjunction in ${d9Target.vargaRashi.englishName}`
+            : `D-9 ${targetName} in ${d9Target.vargaRashi.englishName} (Lord: ${d9Target.vargaRashi.lord})`;
+        mechanisms.push(d9RuleNote);
+      }
 
----
+      return {
+        connected: countFromJup === 1 || parashariJupTouches || targetAspectsJup || jaiminiMutual || mutualKendra || mutualTrikona,
+        summary: `House ${target.house} (${target.rashi.englishName}) vs Jupiter H${jup.house} (${jup.rashi.englishName}) [${countFromJup}/${countFromTarget} axis]`,
+        mechanisms: mechanisms.length > 0 ? mechanisms : [`Operates primarily by indirect dispositor & house lordship (${countFromJup}/${countFromTarget} relationship).`],
+      };
+    };
 
-### 1. Jupiter + Moon (Emotional Steadiness & Jaimini Gaja-Kesari)
-* **Jaimini Sign Aspect (Rashi Drishti):** Your Jupiter sits in **${jup.rashi.englishName}** (Fixed sign) and casts a direct, 100% full classical Jaimini aspect onto your Moon in **${moon.rashi.englishName}** (Movable sign).
-* **3–11 Axis (Vasumathi Resonance):** Jupiter sits in the 11th house of gains from your Moon (and Moon is ${moonDiff} houses from Jupiter). This forms an auspicious harmonic connection that gives emotional resilience, statistical patience, and protection against impulsive trading.
+    const moonBond = describeBond("Moon", moon);
+    const sunBond = describeBond("Sun", sun);
+    const marsBond = describeBond("Mars", mars);
+    const activeLinks = [moonBond, sunBond, marsBond].filter((b) => b.connected).length;
 
-### 2. Jupiter + Sun (Strategic Macro-Vision & Soul Dispositor)
-* **Paraspara Kendra (Mutual 4–10 Angular Bond):** Jupiter in House ${jup.house} (${jup.rashi.englishName}) and Sun in House ${sun.house} (${sun.rashi.englishName}) are in mutual Kendras (Sun is ${sunDiff}th from Jupiter, Jupiter is 10th from Sun). Sun anchors your inner core, while Jupiter governs conscious intellect.
-* **D-9 Navamsha Dispositorship:** In your D-9 Navamsha chart, your **Sun sits in Pisces—which is ruled by Jupiter!** The Sun surrenders its ultimate soul fruit to Jupiter's wisdom.
+    return `### 🪐 **Classical Planetary Connectivity Audit: Jupiter ↔ Sun, Moon & Mars**
 
-### 3. Jupiter + Mars (Algorithmic Logic & Execution Drive)
-* **Lagna Nakshatra Platform:** Your Ascendant is in **${natalEphem.ascendant.nakshatra.sanskritName} Nakshatra**, which is ruled by **Mars**. Jupiter sits in this Martian-ruled Ascendant!
-* **Mutual Kendra Bond:** Mars sits in House ${mars.house} (${mars.rashi.englishName}) in the ${marsDiff}th house from Jupiter.
-* **Cross-Varga Mirror:** Mars in your D-9 Navamsha chart sits in **Aquarius**—the exact natal sign of Jupiter in D-1! This gives razor-sharp systematic execution, coding stamina, and tactical discipline.
+Based strictly on your chart (**${natalEphem.ascendant.rashi.englishName} Lagna** • Jupiter in **House ${jup.house}, ${jup.rashi.englishName}**), **${activeLinks}/3 grahas** form direct aspectual, angular, or trinal links with Jupiter:
+
+#### 1. Jupiter + Moon (${moonBond.connected ? "Direct Link Active" : "Indirect / Contextual Link"})
+- **D-1 Alignment:** ${moonBond.summary}
+${moonBond.mechanisms.map((m) => `- **Mechanism:** ${m}`).join("\n")}
+
+#### 2. Jupiter + Sun (${sunBond.connected ? "Direct Link Active" : "Indirect / Contextual Link"})
+- **D-1 Alignment:** ${sunBond.summary}
+${sunBond.mechanisms.map((m) => `- **Mechanism:** ${m}`).join("\n")}
+
+#### 3. Jupiter + Mars (${marsBond.connected ? "Direct Link Active" : "Indirect / Contextual Link"})
+- **D-1 Alignment:** ${marsBond.summary}
+${marsBond.mechanisms.map((m) => `- **Mechanism:** ${m}`).join("\n")}
 
 *⚡ Instant Classical Computation (0ms)*
 
 \`\`\`chips
-[{"id":"chip-1","label":"💍 Copper Ring Guidance","prompt":"Why should I wear copper on the ring finger instead of index finger?"},{"id":"chip-2","label":"💻 Algorithmic Edge","prompt":"How does this Jupiter-Mars-Sun connection empower my algorithmic trading?"},{"id":"chip-3","label":"⚡ Top Daily Practice","prompt":"What is the single most effective daily practice to maintain mental clarity and emotional control while trading?"}]
+[{"id":"chip-1","label":"💎 D-9 Navamsha Links","prompt":"How do my D-9 Navamsha planetary lords strengthen my D-1 promises?"},{"id":"chip-2","label":"💼 Career & Finance Focus","prompt":"How do these planetary aspects shape my ideal career path and financial growth?"},{"id":"chip-3","label":"🌿 Practical Remedy","prompt":"What practical daily discipline harmonizes Jupiter and Mars in my chart?"}]
 \`\`\``;
   }
 
@@ -2418,81 +2412,6 @@ ${kp.profile.hasSpecialMatsyaWaterWarning ? `\n> 🐟 **SACRED MATSYA AVATAR WAR
 \`\`\`chips
 [{"id":"chip-1","label":"💀 MKS Remedies","prompt":"What are the specific behavioral pariharas for planets in Marana Karaka Sthana in my chart?"},{"id":"chip-2","label":"🚗 Automobile Cockpit","prompt":"Explain how Rahu, Ketu, and Saturn direct my life vehicle and steering dispositors"},{"id":"chip-3","label":"🪐 Saturn Cosmic Boundary","prompt":"What is Saturn's supreme cosmic law and boundary in my horoscope?"}]
 \`\`\``;
-  }
-
-  // 25. Medhaj Astro Sessions 71, 72 & 74: Marana Karaka Sthana (MKS), Automobile Metaphor, Ketu Past-Life Roots & Saturn's Cosmic Boundary Law
-  if (
-    q.includes("mks") ||
-    q.includes("marana karaka") ||
-    q.includes("marana karak") ||
-    q.includes("maran karak") ||
-    q.includes("suffocation") ||
-    q.includes("past life ketu") ||
-    q.includes("ketu past life") ||
-    q.includes("ketu roots") ||
-    q.includes("automobile metaphor") ||
-    q.includes("automobile cockpit") ||
-    q.includes("google maps rahu") ||
-    q.includes("rahu destination") ||
-    q.includes("saturn cosmic law") ||
-    q.includes("cosmic boundary") ||
-    q.includes("saturn boundary") ||
-    q.includes("matsya warning") ||
-    q.includes("session 71") ||
-    q.includes("session 72") ||
-    q.includes("session 74")
-  ) {
-    const mksReport = generateMedhajMksPastLifeMasterReport(natalEphem, birthDate, evaluationDate);
-    const m = mksReport.mks;
-    const ac = mksReport.automobileCockpit;
-    const kp = mksReport.ketuPastLife;
-    const sb = mksReport.saturnBoundary;
-
-    return `### 💀 **Medhaj Astro MKS, Automobile Cockpit & Past-Life Roots Suite (Sessions 71, 72 & 74 मरण व पूर्वजन्म):**
-
-#### 💀 **1. Marana Karaka Sthana (MKS) Suffocation Radar (Session 71):**
-- **MKS Affliction Status:** **${m.hasMksPlanets ? `⚠️ ${m.totalMksCount} Planet(s) in Marana Karaka Sthana` : "✅ Zero Planets in MKS (Immune to Graha Suffocation)"}**
-- **Severity Burden:** **${m.mksSeverityScore}/100** • *${m.executiveMksVerdict}*
-${m.mksPlanets.length > 0 ? m.mksPlanets.map(p => `##### 🚨 **${p.planet} in House #${p.house} (${p.signName}):**
-- **Suffocation Mechanism:** ${p.suffocationMechanism}
-- **Karmic Root Cause:** ${p.karmicRootCause}
-- **Double Effort Required:** ${p.effortMultiplier}
-- **Targeted Behavioral Remedy (Parihara):** ${p.prescribedParihara}`).join("\n\n") : "- *Natural Karaka Harmony:* All planetary energies operate in conducive environmental Bhavas without feeling death-like entrapment."}
-
-#### 🚗 **2. The Automobile Metaphor & Cosmic Cockpit (Session 72):**
-- **🚩 Destination / GPS (Rahu):** **${ac.rahuDestination.signName} (House #${ac.rahuDestination.house})**
-  - *Role:* ${ac.rahuDestination.role}
-  - *Direction:* ${ac.rahuDestination.focus}
-- **🌱 Past Root / Karmic Intention (Ketu):** **${ac.ketuPastRoot.signName} (House #${ac.ketuPastRoot.house})**
-  - *Role:* ${ac.ketuPastRoot.role}
-  - *Direction:* ${ac.ketuPastRoot.focus}
-- **⚖️ Cosmic Traffic Law & Road Rules (Saturn):** **${ac.saturnCosmicLaw.signName} (House #${ac.saturnCosmicLaw.house})**
-  - *Role:* ${ac.saturnCosmicLaw.role}
-  - *Law Enforcement:* ${ac.saturnCosmicLaw.focus}
-- **🎮 Steering Wheels (Dispositor Mechanics):**
-  - **Rahu Dispositor:** **${ac.steeringWheels.rahuDispositor}** in House #${ac.steeringWheels.rahuDispositorHouse} (${ac.steeringWheels.rahuDispositorSign})
-  - **Ketu Dispositor:** **${ac.steeringWheels.ketuDispositor}** in House #${ac.steeringWheels.ketuDispositorHouse} (${ac.steeringWheels.ketuDispositorSign})
-  - *Steering Dynamics:* ${ac.steeringWheels.steeringDynamics}
-
-#### 🔮 **3. Ketu 12-Sign Past-Life Origins & Current Life Rahu Mandate (Sessions 72 & 74):**
-- **Natal Placement:** Ketu in **${kp.ketuSignName} (${kp.ketuSanskritSign})** in House #${kp.ketuHouse}
-- **Past Life Identity Archetype:** **${kp.profile.pastLifeArchetype}**
-- **Past Life Karmic Baggage:** ${kp.profile.pastLifeKarmicBaggage}
-- **Current Life Rahu Mandate:** **Rahu in ${kp.profile.currentLifeRahuSign}** ──► ${kp.profile.currentLifeRahuMandate}
-- **Evolutionary Counsel:** ${kp.profile.evolutionaryAdvice}
-${kp.profile.hasSpecialMatsyaWaterWarning ? `\n> 🐟 **SACRED MATSYA AVATAR WARNING:** ${kp.profile.specialWarning}\n` : ""}
-#### 🪐 **4. Saturn's Supreme Cosmic Boundary Law (Session 74):**
-- **Saturn Placement:** **${sb.saturnSignName} (${sb.saturnSanskritSign})** in House #${sb.saturnHouse}
-- **Non-Negotiable Cosmic Law:** *"**${sb.rule.nonNegotiableLaw}**"*
-- **Violation Consequence:** ${sb.rule.violationConsequence}
-- **Mastery Key:** ${sb.rule.masteryKey}
-
-*⚡ Instant Classical Computation (0ms)*
-
-\`\`\`chips
-[{"id":"chip-1","label":"💀 MKS Remedies","prompt":"What are the specific behavioral pariharas for planets in Marana Karaka Sthana in my chart?"},{"id":"chip-2","label":"🚗 Automobile Cockpit","prompt":"Explain how Rahu, Ketu, and Saturn direct my life vehicle and steering dispositors"},{"id":"chip-3","label":"🪐 Saturn Cosmic Boundary","prompt":"What is Saturn's supreme cosmic law and boundary in my horoscope?"}]
-\`\`\`
-`;
   }
 
   // 26. Classical Rahu-Ketu Transit, Rohini Shakata Bhedana, Great Conjunction & Sacred Remedies
@@ -5110,6 +5029,9 @@ export default function AstroChatbot({
   const [layoutMode, setLayoutMode] = useState<"compact" | "split" | "fullscreen">("compact");
   const [consultationDepth, setConsultationDepth] = useState<"seeker" | "scholar">("seeker");
   const [showToolbars, setShowToolbars] = useState(true);
+  const [wasRestoredThread, setWasRestoredThread] = useState(false);
+  const [chatResetNotice, setChatResetNotice] = useState<string | null>(null);
+  const resetNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const profileThreadKey = useMemo(() => {
     const utcKey = natalEphemeris?.utcDate ? String(natalEphemeris.utcDate).slice(0, 16) : "default";
@@ -5256,6 +5178,10 @@ export default function AstroChatbot({
     }
     return () => {
       streamAbortRef.current?.abort();
+      if (resetNoticeTimerRef.current) {
+        clearTimeout(resetNoticeTimerRef.current);
+        resetNoticeTimerRef.current = null;
+      }
       try {
         speechRecognitionRef.current?.abort();
       } catch {
@@ -5292,11 +5218,13 @@ export default function AstroChatbot({
               timestamp: m.timestamp ? new Date(m.timestamp) : new Date(),
             })),
           });
+          setWasRestoredThread(parsed.length > 1);
           return;
         }
       }
     } catch (_) {}
 
+    setWasRestoredThread(false);
     if (natalEphemeris) {
       setThreadState({
         ownerKey: profileThreadKey,
@@ -5344,10 +5272,67 @@ export default function AstroChatbot({
     setShowSettings(false);
   };
 
-  // Compute live transit ephemeris (only recalculated when astrological frame settings change)
-  const transitEphemeris = useMemo(() => {
-    return calculateVedicEphemeris(new Date(), location, ayanamsha, houseSystem, nodeType);
-  }, [location, ayanamsha, houseSystem, nodeType]);
+  const handleNewChat = useCallback(() => {
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
+    try {
+      speechRecognitionRef.current?.stop();
+    } catch {
+      // Ignore already-stopped recognition errors
+    }
+    setIsListeningVoice(false);
+    setVoiceHint(null);
+    setIsLoading(false);
+
+    clearChatThreadStorage(profileThreadKey, profileThreadKey, true);
+
+    setInputPrompt("");
+    if (textareaRef.current) {
+      textareaRef.current.style.height = "auto";
+    }
+    setActiveCorrectionMsgId(null);
+    setCorrectionText("");
+    setSessionCorrections([]);
+    setFeedbackStatus({});
+    setShowSettings(false);
+    setWasRestoredThread(false);
+
+    setMessages(
+      [
+        {
+          id: "welcome",
+          role: "assistant",
+          content: buildPersonalizedWelcomeMessage(natalEphemeris, profileThreadKey, true),
+          timestamp: new Date(),
+        },
+      ],
+      profileThreadKey
+    );
+
+    if (resetNoticeTimerRef.current) {
+      clearTimeout(resetNoticeTimerRef.current);
+    }
+    setChatResetNotice("New chat started — previous conversation cleared.");
+    resetNoticeTimerRef.current = setTimeout(() => {
+      setChatResetNotice(null);
+      resetNoticeTimerRef.current = null;
+    }, 2500);
+  }, [natalEphemeris, profileThreadKey, setMessages]);
+
+  const minuteBucketRef = useRef<{ key: string; ephem: EphemerisResult } | null>(null);
+  const getFreshTransitEphemeris = useCallback(
+    (now: Date): EphemerisResult => {
+      const bucket = Math.floor(now.getTime() / 60_000);
+      const cacheKey = `${bucket}::${location.latitude.toFixed(3)}:${location.longitude.toFixed(3)}::${ayanamsha}::${houseSystem}::${nodeType}`;
+      if (minuteBucketRef.current?.key === cacheKey) {
+        return minuteBucketRef.current.ephem;
+      }
+      const ephem = calculateVedicEphemeris(now, location, ayanamsha, houseSystem, nodeType);
+      minuteBucketRef.current = { key: cacheKey, ephem };
+      return ephem;
+    },
+    [location, ayanamsha, houseSystem, nodeType]
+  );
 
   // Auto-scroll to bottom of chat
   useEffect(() => {
@@ -5401,11 +5386,12 @@ export default function AstroChatbot({
     URL.revokeObjectURL(url);
   };
 
-  // Direct Gemini API Call with Real-Time SSE Token Streaming & Speed Fallback
+  // Direct Client BYOK Streaming Fallback (Gemini / OpenRouter / SiliconFlow)
   const executeStreamingGeminiCall = async (
     allMessages: Message[],
     dossier: string,
     apiKey: string,
+    intent: string,
     onChunk: (text: string) => void
   ): Promise<string> => {
     const userConfirmedFacts = extractUserConfirmedFacts(allMessages);
@@ -5416,7 +5402,8 @@ export default function AstroChatbot({
       "",
       "",
       "",
-      consultationDepth
+      consultationDepth,
+      intent
     );
 
     // Filter chat history to retain rich conversation memory without runaway token bloat
@@ -5467,48 +5454,45 @@ export default function AstroChatbot({
       });
     }
 
-    // 1. OPENROUTER STREAMING (sk-or-...)
-    if (apiKey.startsWith("sk-or-")) {
-      const orMessages = [
+    // 1. OPENROUTER / SILICONFLOW OPENAI-COMPATIBLE CLIENT STREAMING FALLBACK
+    const streamOpenAICompatClient = async (
+      endpoint: string,
+      models: string[],
+      extraHeaders: Record<string, string> = {}
+    ): Promise<string | null> => {
+      const compatMessages = [
         { role: "system", content: systemInstruction },
         ...mapHistoryWithAnchors(filteredHistory, false),
       ];
-      if (orMessages.length === 1) {
-        orMessages.push({
+      if (compatMessages.length === 1) {
+        compatMessages.push({
           role: "user",
           content: "Pranam! Please provide my reading based on my birth chart.",
         });
       }
 
-      const openRouterModels = [
-        "deepseek/deepseek-r1:free",
-        "deepseek/deepseek-chat:free",
-        "qwen/qwen-2.5-72b-instruct:free",
-        "meta-llama/llama-3.3-70b-instruct:free",
-        "google/gemini-2.0-flash-exp:free",
-      ];
-
-      for (const modelName of openRouterModels) {
+      for (const modelName of models) {
         try {
-          const orRes = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          const res = await fetch(endpoint, {
             method: "POST",
             headers: {
               Authorization: `Bearer ${apiKey}`,
-              "HTTP-Referer": "https://astroweb-swart.vercel.app",
-              "X-Title": "PurohitJI AI",
               "Content-Type": "application/json",
+              ...extraHeaders,
             },
             body: JSON.stringify({
               model: modelName,
-              messages: orMessages,
+              messages: compatMessages,
               temperature: 0.3,
               max_tokens: 4096,
               stream: true,
             }),
+            signal: streamAbortRef.current?.signal,
           });
 
-          if (orRes.ok && orRes.body) {
-            const reader = orRes.body.getReader();
+          if (res.status === 401 || res.status === 403) break;
+          if (res.ok && res.body) {
+            const reader = res.body.getReader();
             const decoder = new TextDecoder();
             let fullText = "";
             let buffer = "";
@@ -5517,7 +5501,6 @@ export default function AstroChatbot({
               const { done, value } = await reader.read();
               if (done) break;
               buffer += decoder.decode(value, { stream: true });
-
               const lines = buffer.split("\n");
               buffer = lines.pop() || "";
 
@@ -5541,85 +5524,41 @@ export default function AstroChatbot({
             if (fullText.trim()) return fullText;
           }
         } catch (err: any) {
-          console.warn("OpenRouter client streaming failed, will try server route:", err);
+          if (err?.name === "AbortError") throw err;
         }
       }
+      return null;
+    };
+
+    if (apiKey.startsWith("sk-or-")) {
+      const reply = await streamOpenAICompatClient(
+        "https://openrouter.ai/api/v1/chat/completions",
+        [
+          "deepseek/deepseek-r1:free",
+          "deepseek/deepseek-chat:free",
+          "qwen/qwen-2.5-72b-instruct:free",
+          "meta-llama/llama-3.3-70b-instruct:free",
+          "google/gemini-2.0-flash-exp:free",
+        ],
+        {
+          "HTTP-Referer": "https://astroweb-swart.vercel.app",
+          "X-Title": "PurohitJI AI",
+        }
+      );
+      if (reply) return reply;
     }
 
-    // 2. SILICONFLOW DEEPSEEK STREAMING
     if (!apiKey.startsWith("sk-or-") && apiKey.startsWith("sk-")) {
-      const sfMessages = [
-        { role: "system", content: systemInstruction },
-        ...mapHistoryWithAnchors(filteredHistory, false),
-      ];
-      if (sfMessages.length === 1) {
-        sfMessages.push({
-          role: "user",
-          content: "Pranam! Please provide my reading based on my birth chart.",
-        });
-      }
-
-      const siliconModels = [
-        "deepseek-ai/DeepSeek-V3",
-        "deepseek-ai/DeepSeek-R1",
-        "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
-        "Qwen/Qwen2.5-7B-Instruct",
-      ];
-
-      for (const modelName of siliconModels) {
-        try {
-          const sfRes = await fetch("https://api.siliconflow.cn/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${apiKey}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model: modelName,
-              messages: sfMessages,
-              temperature: 0.3,
-              max_tokens: 4096,
-              stream: true,
-            }),
-          });
-
-          if (sfRes.ok && sfRes.body) {
-            const reader = sfRes.body.getReader();
-            const decoder = new TextDecoder();
-            let fullText = "";
-            let buffer = "";
-
-            while (true) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              buffer += decoder.decode(value, { stream: true });
-
-              const lines = buffer.split("\n");
-              buffer = lines.pop() || "";
-
-              for (const line of lines) {
-                const trimmed = line.trim();
-                if (trimmed.startsWith("data: ")) {
-                  const dataStr = trimmed.slice(6).trim();
-                  if (dataStr === "[DONE]") continue;
-                  try {
-                    const json = JSON.parse(dataStr);
-                    const delta = json.choices?.[0]?.delta?.content || "";
-                    if (delta) {
-                      fullText += delta;
-                      onChunk(fullText);
-                    }
-                  } catch (_) {}
-                }
-              }
-            }
-
-            if (fullText.trim()) return fullText;
-          }
-        } catch (err: any) {
-          console.warn("SiliconFlow client streaming failed, will try server route:", err);
-        }
-      }
+      const reply = await streamOpenAICompatClient(
+        "https://api.siliconflow.cn/v1/chat/completions",
+        [
+          "deepseek-ai/DeepSeek-V3",
+          "deepseek-ai/DeepSeek-R1",
+          "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B",
+          "Qwen/Qwen2.5-7B-Instruct",
+        ]
+      );
+      if (reply) return reply;
     }
 
     // 3. GOOGLE GEMINI STREAMING (CLIENT BYOK FALLBACK)
@@ -5732,14 +5671,33 @@ export default function AstroChatbot({
       stopVoiceListening();
     }
 
+    const now = new Date();
+    const liveTransitEphem = getFreshTransitEphemeris(now);
+    const birthDateObj = natalEphemeris.utcDate ? new Date(natalEphemeris.utcDate) : currentDate;
+    const activeDashaTree = calculateVimshottariDasha(
+      birthDateObj,
+      natalEphemeris.planets.Moon?.siderealLongitude || 0,
+      now
+    );
+    const runningDashaPayload = activeDashaTree.activeDasha
+      ? {
+          mahadashaLord: activeDashaTree.activeDasha.mahadasha.name,
+          antardashaLord: activeDashaTree.activeDasha.antardasha.name,
+          pratyantardashaLord: activeDashaTree.activeDasha.pratyantardasha.name,
+          sookshmadashaLord: activeDashaTree.activeDasha.sookshmadasha.name,
+          pranadashaLord: activeDashaTree.activeDasha.pranadasha.name,
+          dehadashaLord: activeDashaTree.activeDasha.dehadasha.name,
+        }
+      : undefined;
+
     // 1. Check 0ms Instant Client-Side Interceptor (0 tokens, 0ms latency)
-    const instantAnswer = tryInstantEngineAnswer(query, natalEphemeris, transitEphemeris, new Date(), currentDate, gender);
+    const instantAnswer = tryInstantEngineAnswer(query, natalEphemeris, liveTransitEphem, now, birthDateObj, gender);
     if (instantAnswer) {
       const userMsg: Message = {
         id: Date.now().toString(),
         role: "user",
         content: query,
-        timestamp: new Date(),
+        timestamp: now,
         category: activeCategory,
       };
       const isPredictiveDomainInstant =
@@ -5755,9 +5713,9 @@ export default function AstroChatbot({
         role: "assistant",
         content: instantAnswer,
         arbitration: isPredictiveDomainInstant
-          ? arbitratePredictiveQuery(`${activeCategory} ${query}`, natalEphemeris, transitEphemeris)
+          ? arbitratePredictiveQuery(`${activeCategory} ${query}`, natalEphemeris, liveTransitEphem, runningDashaPayload, gender)
           : undefined,
-        timestamp: new Date(),
+        timestamp: now,
         category: activeCategory,
       };
       setMessages((prev) => [...prev, userMsg, assistantMsg]);
@@ -5809,27 +5767,13 @@ export default function AstroChatbot({
     // Only transmit explicit user-configured BYOK key; server uses GEMINI_API_KEY env var when empty
     const activeKey = userApiKey.trim();
 
-    // 2. Intent Slicing (Reduces payload from 18,000 tokens to ~3,500 tokens for 4x speed)
-    const activeDashaTree = calculateVimshottariDasha(
-      new Date(natalEphemeris.utcDate),
-      natalEphemeris.planets.Moon?.siderealLongitude || 0,
-      new Date()
-    );
-    const runningDashaPayload = activeDashaTree.activeDasha
-      ? {
-          mahadashaLord: activeDashaTree.activeDasha.mahadasha.name,
-          antardashaLord: activeDashaTree.activeDasha.antardasha.name,
-          pratyantardashaLord: activeDashaTree.activeDasha.pratyantardasha.name,
-          sookshmadashaLord: activeDashaTree.activeDasha.sookshmadasha.name,
-          pranadashaLord: activeDashaTree.activeDasha.pranadasha.name,
-          dehadashaLord: activeDashaTree.activeDasha.dehadasha.name,
-        }
-      : undefined;
+    // 2. Intent Slicing & Live Arbitration (Matches server arbitration 100%)
     const localArbitration = arbitratePredictiveQuery(
       `${activeCategory} ${query}`,
       natalEphemeris,
-      transitEphemeris,
-      runningDashaPayload
+      liveTransitEphem,
+      runningDashaPayload,
+      gender
     );
     setMessages(
       (prev) => prev.map((m) => (m.id === assistantMsgId ? { ...m, arbitration: localArbitration } : m)),
@@ -5839,8 +5783,8 @@ export default function AstroChatbot({
     const queryIntent = detectConsultationIntent(query, activeCategory);
     const slicedDossier = buildAstroDossier(
       natalEphemeris,
-      transitEphemeris,
-      new Date(),
+      liveTransitEphem,
+      now,
       gender,
       matchmaking,
       queryIntent
@@ -5850,28 +5794,30 @@ export default function AstroChatbot({
       let serverStatusError: string | null = null;
       let serverStatusCode = 0;
 
-      if (!activeKey.startsWith("sk-")) {
-        try {
-          const sseRes = await fetch("/api/astro-chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              messages: updatedMessages.map((m) => ({
-                role: m.role,
-                content: m.content,
-              })),
-              astroDossier: slicedDossier,
-              userApiKey: activeKey,
-              natalEphemeris,
-              transitEphemeris,
-              runningDasha: runningDashaPayload,
-              activeCorrections: sessionCorrections,
-              clientMemory: loadClientMemoryVault(requestThreadKey),
-              stream: true,
-              consultationDepth,
-            }),
-            signal: requestAbortController.signal,
-          });
+      // Always go through /api/astro-chat first so OpenRouter, SiliconFlow, and Gemini all get RAG + 6-Gate metadata + SSE streaming
+      try {
+        const sseRes = await fetch("/api/astro-chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messages: updatedMessages.map((m) => ({
+              role: m.role,
+              content: m.content,
+            })),
+            astroDossier: slicedDossier,
+            userApiKey: activeKey,
+            natalEphemeris,
+            transitEphemeris: liveTransitEphem,
+            runningDasha: runningDashaPayload,
+            activeCorrections: sessionCorrections,
+            clientMemory: loadClientMemoryVault(requestThreadKey),
+            stream: true,
+            consultationDepth,
+            gender,
+            intent: queryIntent,
+          }),
+          signal: requestAbortController.signal,
+        });
 
           if (requestAbortController.signal.aborted || activeThreadKeyRef.current !== requestThreadKey) {
             return;
@@ -5984,17 +5930,17 @@ export default function AstroChatbot({
               return;
             }
           }
-        } catch (sseErr: any) {
-          if (sseErr?.name === "AbortError" || requestAbortController.signal.aborted) return;
-          console.warn("[AstroChat] Server SSE stream fallback check:", sseErr);
-        }
+      } catch (sseErr: any) {
+        if (sseErr?.name === "AbortError" || requestAbortController.signal.aborted) return;
+        console.warn("[AstroChat] Server SSE stream fallback check:", sseErr);
       }
 
-      if (activeKey && serverStatusCode !== 429) {
+      if (activeKey && serverStatusCode !== 429 && serverStatusCode !== 401) {
         const reply = await executeStreamingGeminiCall(
           updatedMessages,
           slicedDossier,
           activeKey,
+          queryIntent,
           (streamText) => {
             if (activeThreadKeyRef.current !== requestThreadKey) return;
             setMessages(
@@ -6223,14 +6169,34 @@ export default function AstroChatbot({
             </div>
 
             <div className="flex items-center gap-1 flex-shrink-0">
+              {/* New Chat Reset Button */}
+              <button
+                type="button"
+                onClick={handleNewChat}
+                aria-label="New Chat"
+                title="Reset conversation and start a New Chat"
+                className={`px-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 hover:text-white text-[10px] font-extrabold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-amber-400 focus-visible:outline-offset-2 ${
+                  layoutMode === "compact" ? "h-7" : "h-8 px-2.5"
+                }`}
+              >
+                <svg aria-hidden="true" className="w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 5v14" />
+                  <path d="M5 12h14" />
+                </svg>
+                <span>{layoutMode === "compact" ? "New" : "New Chat"}</span>
+              </button>
+
               {/* Seeker vs Scholar Depth Mode Toggle */}
               <button
+                type="button"
                 onClick={() => {
                   const nextDepth = consultationDepth === "seeker" ? "scholar" : "seeker";
                   setConsultationDepth(nextDepth);
                   localStorage.setItem("vedic_consultation_depth", nextDepth);
                 }}
-                className={`px-2 h-7 sm:h-8 rounded-xl border text-[10px] font-extrabold flex items-center gap-1 transition-all cursor-pointer ${
+                className={`px-2 rounded-xl border text-[10px] font-extrabold flex items-center gap-1 transition-all cursor-pointer ${
+                  layoutMode === "compact" ? "h-7" : "h-8"
+                } ${
                   consultationDepth === "scholar"
                     ? "bg-purple-950/70 border-purple-500/60 text-purple-200"
                     : "bg-emerald-950/60 border-emerald-500/50 text-emerald-200"
@@ -6247,8 +6213,9 @@ export default function AstroChatbot({
 
               {/* Toggle Category & Journey Bars */}
               <button
+                type="button"
                 onClick={() => setShowToolbars((prev) => !prev)}
-                className={`w-7 h-7 sm:w-8 sm:h-8 rounded-xl flex items-center justify-center text-xs transition-colors cursor-pointer ${
+                className={`${layoutMode === "compact" ? "w-7 h-7" : "w-8 h-8"} rounded-xl flex items-center justify-center text-xs transition-colors cursor-pointer ${
                   showToolbars
                     ? "bg-slate-800 hover:bg-slate-700 text-slate-300"
                     : "bg-amber-500/20 border border-amber-500/50 text-amber-300"
@@ -6260,12 +6227,13 @@ export default function AstroChatbot({
 
               {/* Viewport Layout Mode Switcher (Compact -> Wide Split -> Full Studio) */}
               <button
+                type="button"
                 onClick={() =>
                   setLayoutMode((prev) =>
                     prev === "compact" ? "split" : prev === "split" ? "fullscreen" : "compact"
                   )
                 }
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 hidden sm:flex items-center justify-center text-xs transition-colors cursor-pointer"
+                className={`${layoutMode === "compact" ? "w-7 h-7" : "w-8 h-8"} rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 hidden sm:flex items-center justify-center text-xs transition-colors cursor-pointer`}
                 title={`Switch Viewport Size (Current: ${layoutMode.toUpperCase()})`}
               >
                 {layoutMode === "fullscreen" ? "🗗" : layoutMode === "split" ? "⛶" : "⇔"}
@@ -6273,11 +6241,12 @@ export default function AstroChatbot({
 
               {/* Download consultation report button */}
               <button
+                type="button"
                 onClick={handleDownloadConsultationReport}
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 flex items-center justify-center text-xs transition-colors cursor-pointer"
+                className={`${layoutMode === "compact" ? "w-7 h-7" : "w-8 h-8"} rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-amber-300 flex items-center justify-center text-xs transition-colors cursor-pointer`}
                 title="Download Consultation Summary (Markdown/PDF)"
               >
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <svg aria-hidden="true" className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                   <polyline points="14 2 14 8 20 8" />
                   <line x1="12" y1="18" x2="12" y2="12" />
@@ -6287,8 +6256,9 @@ export default function AstroChatbot({
 
               {/* Settings button */}
               <button
+                type="button"
                 onClick={() => setShowSettings((prev) => !prev)}
-                className={`w-7 h-7 sm:w-8 sm:h-8 rounded-xl flex items-center justify-center text-xs transition-colors cursor-pointer ${
+                className={`${layoutMode === "compact" ? "w-7 h-7" : "w-8 h-8"} rounded-xl flex items-center justify-center text-xs transition-colors cursor-pointer ${
                   userApiKey.startsWith("sk-")
                     ? "bg-blue-900/40 text-blue-300 hover:bg-blue-800/60 border border-blue-700/50"
                     : "bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
@@ -6298,37 +6268,13 @@ export default function AstroChatbot({
                 ⚙️
               </button>
 
-              {/* Clear chat button */}
-              <button
-                onClick={() => {
-                  streamAbortRef.current?.abort();
-                  streamAbortRef.current = null;
-                  setIsLoading(false);
-                  try {
-                    localStorage.removeItem(profileThreadKey);
-                  } catch (_) {}
-                  setMessages([
-                    {
-                      id: "welcome",
-                      role: "assistant",
-                      content: buildPersonalizedWelcomeMessage(natalEphemeris, profileThreadKey),
-                      timestamp: new Date(),
-                    },
-                  ]);
-                }}
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center text-xs transition-colors cursor-pointer"
-                title="Clear Chat History"
-              >
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <polyline points="3 6 5 6 21 6" />
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                </svg>
-              </button>
-
               {/* Close button */}
               <button
+                type="button"
                 onClick={() => setIsOpen(false)}
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-slate-800 hover:bg-rose-900/40 text-slate-400 hover:text-rose-300 flex items-center justify-center text-xs transition-colors cursor-pointer"
+                aria-label="Close chat"
+                title="Close Astrologer"
+                className={`${layoutMode === "compact" ? "w-7 h-7" : "w-8 h-8"} rounded-xl bg-slate-800 hover:bg-rose-900/40 text-slate-400 hover:text-rose-300 flex items-center justify-center text-xs transition-colors cursor-pointer`}
               >
                 ✕
               </button>
@@ -6462,6 +6408,52 @@ export default function AstroChatbot({
               <p className="text-[10px] text-slate-400 leading-relaxed">
                 💡 <strong>Pro Tip:</strong> Enter an <strong>OpenRouter Key (<code className="text-purple-300 font-mono">sk-or-...</code>)</strong> to use <strong>DeepSeek-R1</strong> and <strong>Qwen-72B</strong> completely free forever, or a <strong>SiliconFlow Key (<code className="text-blue-300 font-mono">sk-...</code>)</strong> for <strong>DeepSeek-V4-Pro (1M Context)</strong> with 20M free tokens! If empty, default pre-configured key is used.
               </p>
+            </div>
+          )}
+
+          {/* Restored Previous Chat Quick-Reset Strip */}
+          {wasRestoredThread && messages.length > 1 && !chatResetNotice && (
+            <div className="px-3 py-1.5 bg-slate-900/90 border-b border-slate-800/90 flex items-center justify-between gap-2 text-[10.5px]">
+              <span className="text-slate-400 font-medium truncate flex items-center gap-1.5">
+                <span aria-hidden="true">🕰️</span>
+                <span className="truncate">Previous chat loaded from saved history</span>
+              </span>
+              <button
+                type="button"
+                onClick={handleNewChat}
+                className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-200 hover:text-white font-bold text-[10px] whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1 flex-shrink-0 focus-visible:outline-2 focus-visible:outline-amber-400 focus-visible:outline-offset-2"
+              >
+                <span aria-hidden="true">✨</span>
+                <span>Start New Chat</span>
+              </button>
+            </div>
+          )}
+
+          {/* Centralized polite live region for chat reset status */}
+          <div className="sr-only" role="status" aria-live="polite">
+            {chatResetNotice || ""}
+          </div>
+
+          {chatResetNotice && (
+            <div className="px-3 py-1.5 bg-emerald-950/80 border-b border-emerald-500/40 text-emerald-200 text-[11px] font-bold flex items-center justify-between gap-2 animate-in fade-in duration-150 motion-reduce:animate-none">
+              <span className="flex items-center gap-1.5">
+                <span aria-hidden="true">✨</span>
+                <span>{chatResetNotice}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (resetNoticeTimerRef.current) {
+                    clearTimeout(resetNoticeTimerRef.current);
+                    resetNoticeTimerRef.current = null;
+                  }
+                  setChatResetNotice(null);
+                }}
+                aria-label="Dismiss notification"
+                className="text-emerald-300 hover:text-white text-xs cursor-pointer px-1"
+              >
+                ✕
+              </button>
             </div>
           )}
 

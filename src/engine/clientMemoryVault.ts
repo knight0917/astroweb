@@ -212,10 +212,14 @@ export function syncMessagesToMemoryVault(
     notes: [...loaded.notes],
   };
 
+  const THIRD_PERSON_PREFIX =
+    "(?:my\\s+)?(?:friend|brother|sister|cousin|colleague|neighbor|uncle|aunt|someone|he|she|they)";
+  const thirdPersonMarital = new RegExp(`\\b${THIRD_PERSON_PREFIX}\\b[^.!?\\n]{0,40}\\b(?:is|got|was|recently)\\s+married\\b`, "i");
+  const thirdPersonChild = new RegExp(`\\b${THIRD_PERSON_PREFIX}\\b[^.!?\\n]{0,40}\\b(?:has|have|blessed\\s+with)\\s+(?:a\\s+)?(?:kid|child|children|son|daughter|baby)\\b`, "i");
+
   const userTexts = messages
     .filter((m) => m.role === "user" || m.sender === "user")
     .map((m) => (m.content || "").toLowerCase());
-  const fullText = userTexts.join(" \n ");
   const declarativeText = extractDeclarativeUserText(userTexts);
 
   // 1. Calling Name
@@ -231,9 +235,10 @@ export function syncMessagesToMemoryVault(
       explicitNameMatch[1].charAt(0).toUpperCase() + explicitNameMatch[1].slice(1);
   }
 
-  // 2. Marital Status (strictly declarative, ignores questions like "when will I get married?")
+  // 2. Marital Status (strictly declarative first-person, ignores questions & third-person)
   if (
-    /\b(i am married|married|my wife|my husband|my spouse|got married|we married)\b/.test(
+    !thirdPersonMarital.test(declarativeText) &&
+    /\b(i am married|i got married|we got married|we are married|my wife|my husband|my spouse)\b/.test(
       declarativeText
     )
   ) {
@@ -248,7 +253,7 @@ export function syncMessagesToMemoryVault(
       );
     }
   } else if (
-    /\b(i am single|unmarried|never married|single|not married yet)\b/.test(declarativeText)
+    /\b(i am single|i am unmarried|unmarried|never married|not married yet)\b/.test(declarativeText)
   ) {
     vault.maritalStatus = "Single";
     addUniqueFact(
@@ -257,9 +262,10 @@ export function syncMessagesToMemoryVault(
     );
   }
 
-  // 3. Progeny / Children (declarative only; excludes bare "a son"/"a daughter" in hypotheticals)
+  // 3. Progeny / Children (declarative first-person only; rejects questions & third-person)
   if (
-    /\b(i have a kid|have a kid|have a child|have children|my kid|my child|my son|my daughter|blessed with a baby|with a son|with a daughter|have a son|have a daughter)\b/.test(
+    !thirdPersonChild.test(declarativeText) &&
+    /\b(i have a kid|we have a kid|i have a child|we have a child|have children|my kid|my child|my son|my daughter|blessed with a baby|with a son|with a daughter|i have a son|i have a daughter|we have a son|we have a daughter)\b/.test(
       declarativeText
     ) &&
     !/\b(no child\w*|no kid\w*|don'?t have (?:a )?(?:kid|child|son|daughter)|childless)\b/.test(
@@ -288,44 +294,44 @@ export function syncMessagesToMemoryVault(
     addUniqueFact(vault.confirmedFacts, "🌿 **Sibling Position:** **Only Child** (Confirmed by user).");
   }
 
-  // 5. Residence
-  if (/\b(relocated|moved abroad|living in italy|living in usa|living in canada|living away from home)\b/.test(fullText)) {
+  // 5. Residence (declarative only)
+  if (/\b(i relocated|i have relocated|moved abroad|living in italy|living in usa|living in canada|living away from home)\b/.test(declarativeText)) {
     vault.residenceStatus = "Relocated";
     addUniqueFact(vault.confirmedFacts, "✈️ **Residence Status:** **Relocated away from birth region / Ancestral soil**.");
-  } else if (/\b(home region|birth region|living in birth city|with parents)\b/.test(fullText)) {
+  } else if (/\b(home region|birth region|living in birth city|living with parents)\b/.test(declarativeText)) {
     vault.residenceStatus = "Living in Birth Region";
     addUniqueFact(vault.confirmedFacts, "🏡 **Residence Status:** **Living in Birth Region**.");
   }
 
-  // 6. Education Milestones
-  const boardMatch = fullText.match(/10th (?:board )?(?:in )?(\d{4}(?:\s*[-–]\s*\d{4})?)/);
+  // 6. Education Milestones (declarative only)
+  const boardMatch = declarativeText.match(/10th (?:board )?(?:in )?(\d{4}(?:\s*[-–]\s*\d{4})?)/);
   if (boardMatch) {
     const entry = `10th Board in ${boardMatch[1]}`;
     if (!vault.educationMilestones.includes(entry)) vault.educationMilestones.push(entry);
     addUniqueFact(vault.confirmedFacts, `🎓 **Education Milestone:** 10th Board completed in **${boardMatch[1]}**.`);
   }
 
-  const gradMatch = fullText.match(/(?:graduat\w*|btech|degree|college) (?:in )?(\d{4}(?:\s*[-–]\s*\d{4})?)/);
+  const gradMatch = declarativeText.match(/(?:graduated|completed my degree|finished college|btech|degree) (?:in )?(\d{4}(?:\s*[-–]\s*\d{4})?)/);
   if (gradMatch) {
     const entry = `Degree in ${gradMatch[1]}`;
     if (!vault.educationMilestones.includes(entry)) vault.educationMilestones.push(entry);
     addUniqueFact(vault.confirmedFacts, `🎓 **Higher Education Milestone:** College/Degree completed in **${gradMatch[1]}**.`);
   }
 
-  // 7. Family Initials
-  const fMatch = fullText.match(/\b(?:father(?:'s)? name (?:is|starts with)|father starts with)\s*([a-z])/i);
+  // 7. Family Initials (declarative only)
+  const fMatch = declarativeText.match(/\b(?:father(?:'s)? name (?:is|starts with)|father starts with)\s*([a-z])/i);
   if (fMatch) {
     vault.familyInitials.father = fMatch[1].toUpperCase();
     addUniqueFact(vault.confirmedFacts, `👨 **Father's Name Initial:** Starts with **"${fMatch[1].toUpperCase()}"**.`);
   }
 
-  const mMatch = fullText.match(/\b(?:mother(?:'s)? name (?:is|starts with)|mother starts with)\s*([a-z])/i);
+  const mMatch = declarativeText.match(/\b(?:mother(?:'s)? name (?:is|starts with)|mother starts with)\s*([a-z])/i);
   if (mMatch) {
     vault.familyInitials.mother = mMatch[1].toUpperCase();
     addUniqueFact(vault.confirmedFacts, `👩 **Mother's Name Initial:** Starts with **"${mMatch[1].toUpperCase()}"**.`);
   }
 
-  const sMatch = fullText.match(/\b(?:sister(?:'s)? name (?:is|starts with)|older sister.*(?:is|starts with))\s*([a-z])/i);
+  const sMatch = declarativeText.match(/\b(?:sister(?:'s)? name (?:is|starts with)|older sister.*(?:is|starts with))\s*([a-z])/i);
   if (sMatch) {
     vault.familyInitials.sister = sMatch[1].toUpperCase();
     addUniqueFact(vault.confirmedFacts, `👧 **Older Sister's Name Initial:** Starts with **"${sMatch[1].toUpperCase()}"**.`);
@@ -440,6 +446,54 @@ export function formatClientMemoryPromptContext(vault: ClientMemoryVault): strin
   }
 
   return sections.join("\n\n");
+}
+
+/**
+ * Clears chat-derived facts & consultation counters from the scoped ClientMemoryVault.
+ * Preserves active 40-day Sadhana progress by default unless `preserveSadhana` is false.
+ */
+export function resetClientMemoryVault(
+  scopeKey?: string,
+  preserveSadhana: boolean = true
+): ClientMemoryVault {
+  const existing = loadClientMemoryVault(scopeKey);
+  const resetVault = createDefaultMemoryVault();
+  if (preserveSadhana && existing.activeSadhana.length > 0) {
+    resetVault.activeSadhana = existing.activeSadhana.map((s) => ({ ...s }));
+  }
+
+  if (typeof window !== "undefined" && window.localStorage) {
+    try {
+      const storageKey = resolveVaultStorageKey(scopeKey);
+      if (resetVault.activeSadhana.length > 0) {
+        window.localStorage.setItem(storageKey, JSON.stringify(resetVault));
+      } else {
+        window.localStorage.removeItem(storageKey);
+      }
+    } catch (err) {
+      console.warn("[ClientMemoryVault] Failed to reset vault in storage:", err);
+    }
+  }
+
+  return resetVault;
+}
+
+/**
+ * Clears persisted conversation history for a chart thread and resets chat-derived memory.
+ */
+export function clearChatThreadStorage(
+  threadKey: string,
+  scopeKey: string = threadKey,
+  preserveSadhana: boolean = true
+): void {
+  if (typeof window !== "undefined" && window.localStorage && threadKey) {
+    try {
+      window.localStorage.removeItem(threadKey);
+    } catch (err) {
+      console.warn("[ClientMemoryVault] Failed to remove chat thread:", err);
+    }
+  }
+  resetClientMemoryVault(scopeKey, preserveSadhana);
 }
 
 function addUniqueFact(facts: string[], newFact: string): void {
